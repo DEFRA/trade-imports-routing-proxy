@@ -9,6 +9,13 @@
         "notes": "joi email({ multiple: true }) denial of service: hapi-pulse 4.0.0, its latest release, pins joi ~18.2.1 and blankie 5.0.0 pins @hapi/joi ^17.1.0, and no version either allows is fixed. Our own joi is on the fixed 18.3.2. Owner: Sam Farrington",
         "expiry": "2027-01-25"
       }
+    },
+    {
+      "GHSA-ghv9-86vm-4v8m": {
+        "active": true,
+        "notes": "Windows-only command injection when spawning batch files; we only run cross-spawn in dev and CI tooling on Linux. Fix blocked upstream: npm min-release-age (7 days): cross-spawn 7.1.0 cannot be installed until 2026-12-05. Owner: Sam Farrington",
+        "expiry": "2026-12-08"
+      }
     }
   ]
 }
