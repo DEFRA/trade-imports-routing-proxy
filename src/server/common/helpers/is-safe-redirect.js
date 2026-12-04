@@ -8,12 +8,12 @@
 // This function ensures the URL:
 // - Is a string
 // - Starts with "/" (relative to the current origin)
-// - Does NOT start with "//" (protocol-relative URL, which would navigate
-//   to an external domain)
+// - Does NOT start with "//" or "/\\" (protocol-relative URLs, which
+//   browsers navigate to an external domain)
 
 export function isSafeRedirect(url) {
   if (!url || typeof url !== 'string') {
     return false
   }
-  return url.startsWith('/') && !url.startsWith('//')
+  return url.startsWith('/') && !url.startsWith('//') && !url.startsWith('/\\')
 }

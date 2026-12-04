@@ -1,10 +1,17 @@
 import Boom from '@hapi/boom'
 import Jwt from '@hapi/jwt'
 
+import { config } from '#/config/config.js'
 import { readVerifiedClaims } from '#/server/common/helpers/oidc-provider.js'
+import { isSafeRedirect } from '#/server/common/helpers/is-safe-redirect.js'
+import {
+  clearDefraIdSession,
+  saveDefraIdSession
+} from '#/server/common/helpers/defra-id-session.js'
 import { signedInPath, signInPath } from './paths.js'
 
 const signInSessionKey = 'signIn'
+const returnPathSessionKey = 'signInReturnPath'
 
 function claimRows(claims) {
   return Object.entries(claims).map(([name, value]) => ({
@@ -55,9 +62,59 @@ function decodedAccessTokenClaims(accessToken, idToken) {
     : Jwt.token.decode(accessToken).decoded.payload
 }
 
+/**
+ * Keeps the path to return to after sign-in, when the sign-in request names a
+ * safe one in its redirect query parameter.
+ * @param {import('@hapi/hapi').Request} request
+ * @param {import('@hapi/hapi').ResponseToolkit} h
+ */
+export function rememberReturnPath(request, h) {
+  const { redirect } = request.query
+  if (isSafeRedirect(redirect)) {
+    request.yar.set(returnPathSessionKey, redirect)
+  }
+  return h.continue
+}
+
+function takeReturnPath(request) {
+  const returnPath = request.yar.get(returnPathSessionKey)
+  request.yar.clear(returnPathSessionKey)
+  return isSafeRedirect(returnPath) ? returnPath : '/'
+}
+
+/**
+ * The Defra ID sign-out page, which returns the user to the configured
+ * sign-out redirect URL.
+ * @param {string} [endSessionEndpoint] the identity provider's end_session_endpoint
+ * @returns {string} the sign-out URL
+ */
+export function defraIdSignOutUrl(endSessionEndpoint) {
+  const discoveryUrl = new URL(config.get('defraId.oidcDiscoveryUrl'))
+  const signOutUrl = new URL(
+    endSessionEndpoint ??
+      `${discoveryUrl.origin}${discoveryUrl.pathname.replace('/.well-known/openid-configuration', '')}/signout`
+  )
+  signOutUrl.searchParams.set(
+    'post_logout_redirect_uri',
+    config.get('defraId.signOutRedirectUrl')
+  )
+  return signOutUrl.toString()
+}
+
 export const signInController = {
   handler(_request, h) {
     return h.redirect(signedInPath)
+  }
+}
+
+export const signOutController = {
+  handler(request, h) {
+    const session = clearDefraIdSession(request)
+    request.yar.clear(signInSessionKey)
+    request.logger.info({ contactId: session?.contactId }, 'Signed out')
+    return h.redirect(
+      defraIdSignOutUrl(request.server.app.defraId.endSessionEndpoint)
+    )
   }
 }
 
@@ -71,7 +128,11 @@ export const signInCallbackController = {
       throw Boom.unauthorized()
     }
 
-    const { token: accessToken, profile } = request.auth.credentials
+    const {
+      token: accessToken,
+      refreshToken,
+      profile
+    } = request.auth.credentials
     let idTokenClaims
 
     try {
@@ -84,6 +145,13 @@ export const signInCallbackController = {
       throw Boom.unauthorized()
     }
 
+    saveDefraIdSession(request, {
+      accessToken,
+      refreshToken,
+      idToken: profile.idToken,
+      expiresIn: profile.expiresIn,
+      contactId: idTokenClaims.contactId
+    })
     request.yar.set(signInSessionKey, {
       idTokenClaims,
       accessTokenClaims: decodedAccessTokenClaims(accessToken, profile.idToken),
@@ -100,7 +168,7 @@ export const signInCallbackController = {
       'Defra ID sign-in completed'
     )
 
-    return h.redirect(signedInPath)
+    return h.redirect(takeReturnPath(request))
   }
 }
 

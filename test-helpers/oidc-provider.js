@@ -50,8 +50,24 @@ const publishedKeys = {
   ]
 }
 
-export function serveOidcProvider(discovery = discoveryDocument) {
+/**
+ * Answers fetch calls for the discovery document and published keys. With a
+ * refreshResponse, also answers the token endpoint: with that body, or with
+ * 400 when it is null.
+ */
+export function serveOidcProvider(
+  discovery = discoveryDocument,
+  { refreshResponse } = {}
+) {
   global.fetch.mockResponse((request) => {
+    if (
+      refreshResponse !== undefined &&
+      request.url === discoveryDocument.token_endpoint
+    ) {
+      return refreshResponse === null
+        ? { status: 400, body: '{"error":"invalid_grant"}' }
+        : JSON.stringify(refreshResponse)
+    }
     if (request.url === discoveryUrl) {
       return JSON.stringify(discovery)
     }

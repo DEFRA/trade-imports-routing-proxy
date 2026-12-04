@@ -53,7 +53,9 @@ export const auth = {
 
       server.app.defraId = {
         jwksUri: discovery.jwks_uri,
-        issuer: discovery.issuer
+        issuer: discovery.issuer,
+        tokenEndpoint: discovery.token_endpoint,
+        endSessionEndpoint: discovery.end_session_endpoint
       }
       server.auth.strategy('defra-id', 'bell', defraIdBellOptions(discovery))
     }

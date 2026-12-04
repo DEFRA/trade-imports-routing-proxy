@@ -85,3 +85,34 @@ export async function readVerifiedClaims(token, { jwksUri, issuer }) {
 
   return decoded.decoded.payload
 }
+
+/**
+ * Exchanges a refresh token for new tokens at the identity provider's token
+ * endpoint. Throws when the endpoint does not answer 200.
+ * @param {string} refreshToken
+ * @param {object} identityProvider
+ * @param {string} identityProvider.tokenEndpoint
+ * @returns {Promise<{ access_token: string, refresh_token?: string, id_token?: string, expires_in?: number }>} the token response
+ */
+export async function refreshTokens(refreshToken, { tokenEndpoint }) {
+  const clientId = config.get('defraId.clientId')
+  const response = await fetch(tokenEndpoint, {
+    method: 'POST',
+    headers: {
+      ...withTraceId(config.get('tracing.header')),
+      'content-type': 'application/x-www-form-urlencoded'
+    },
+    body: new URLSearchParams({
+      grant_type: 'refresh_token',
+      client_id: clientId,
+      client_secret: config.get('defraId.clientSecret'),
+      refresh_token: refreshToken,
+      scope: `openid offline_access ${clientId}`
+    }),
+    signal: AbortSignal.timeout(5000)
+  })
+  if (!response.ok) {
+    throw new Error(`${tokenEndpoint} answered ${response.status}`)
+  }
+  return response.json()
+}

@@ -16,16 +16,16 @@ describe('#errors', () => {
     await server.stop({ timeout: 0 })
   })
 
-  test('Should provide expected Not Found page', async () => {
+  test('Should provide expected Unauthorized page', async () => {
     const { result, statusCode } = await server.inject({
-      method: 'GET',
-      url: '/non-existent-path'
+      method: 'POST',
+      url: '/any-path'
     })
 
     expect(result).toEqual(
-      expect.stringContaining('Page not found | trade-imports-routing-proxy')
+      expect.stringContaining('Unauthorized | trade-imports-routing-proxy')
     )
-    expect(statusCode).toBe(statusCodes.notFound)
+    expect(statusCode).toBe(statusCodes.unauthorized)
   })
 })
 

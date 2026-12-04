@@ -57,7 +57,7 @@ describe('context and cache', () => {
 
       test('Should provide expected context', () => {
         expect(contextResult).toMatchObject({
-          assetPath: '/public/assets',
+          assetPath: '/routing-proxy-public/assets',
           breadcrumbs: [],
           getAssetPath: expect.any(Function),
           navigation: [
@@ -65,11 +65,6 @@ describe('context and cache', () => {
               current: true,
               text: 'Home',
               href: '/'
-            },
-            {
-              current: false,
-              text: 'About',
-              href: '/about'
             }
           ],
           serviceName: 'trade-imports-routing-proxy',
@@ -80,7 +75,7 @@ describe('context and cache', () => {
       describe('With valid asset path', () => {
         test('Should provide expected asset path', () => {
           expect(contextResult.getAssetPath('application.js')).toBe(
-            '/public/application.js'
+            '/routing-proxy-public/application.js'
           )
         })
       })
@@ -88,7 +83,7 @@ describe('context and cache', () => {
       describe('With invalid asset path', () => {
         test('Should provide expected asset', () => {
           expect(contextResult.getAssetPath('an-image.png')).toBe(
-            '/public/an-image.png'
+            '/routing-proxy-public/an-image.png'
           )
         })
       })
@@ -146,7 +141,7 @@ describe('context and cache', () => {
 
       test('Should provide expected context', () => {
         expect(contextResult).toMatchObject({
-          assetPath: '/public/assets',
+          assetPath: '/routing-proxy-public/assets',
           breadcrumbs: [],
           getAssetPath: expect.any(Function),
           navigation: [
@@ -154,11 +149,6 @@ describe('context and cache', () => {
               current: true,
               text: 'Home',
               href: '/'
-            },
-            {
-              current: false,
-              text: 'About',
-              href: '/about'
             }
           ],
           serviceName: 'trade-imports-routing-proxy',

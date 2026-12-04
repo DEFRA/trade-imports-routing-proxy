@@ -22,6 +22,10 @@ import { config } from '#/config/config.js'
 export const csrf = {
   plugin: Crumb,
   options: {
+    // A forwarded request carries the INS frontend's own crumb, which the INS
+    // frontend checks. Without the skip, crumb would also set a new crumb
+    // cookie on the forwarded response and overwrite the INS frontend's.
+    skip: (request) => request.route.settings.app?.forwardsToInsFrontend,
     cookieOptions: {
       // Only set Secure flag in production (HTTPS).
       // In development (HTTP), Secure cookies won't be sent.

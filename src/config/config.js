@@ -58,7 +58,7 @@ export const config = convict({
   assetPath: {
     doc: 'Asset path',
     format: String,
-    default: '/public',
+    default: '/routing-proxy-public',
     env: 'ASSET_PATH'
   },
   isProduction: {
@@ -139,6 +139,12 @@ export const config = convict({
       }
     },
     cookie: {
+      name: {
+        doc: 'Session cookie name. Distinct from the INS frontend cookies, which share the browser origin with this service.',
+        format: String,
+        default: 'routing-proxy-session',
+        env: 'SESSION_COOKIE_NAME'
+      },
       ttl: {
         doc: 'Session cookie ttl',
         format: Number,
@@ -197,6 +203,32 @@ export const config = convict({
       format: 'url',
       default: `http://localhost:${defaultPort}${callbackPath}`,
       env: 'DEFRA_ID_REDIRECT_URL'
+    },
+    signOutRedirectUrl: {
+      doc: 'Where Defra ID returns the user after sign-out',
+      format: 'url',
+      default: `http://localhost:${defaultPort}/`,
+      env: 'DEFRA_ID_SIGN_OUT_REDIRECT_URL'
+    },
+    tokenRefreshWindowSeconds: {
+      doc: 'Refresh the access token when it expires within this many seconds',
+      format: 'nat',
+      default: 60,
+      env: 'DEFRA_ID_TOKEN_REFRESH_WINDOW_SECONDS'
+    }
+  },
+  insFrontend: {
+    url: {
+      doc: 'Base URL of the INS frontend that every request not served by this service is forwarded to',
+      format: 'url',
+      default: 'http://localhost:3002',
+      env: 'INS_FRONTEND_URL'
+    },
+    publicPathPrefixes: {
+      doc: 'Path prefixes forwarded to the INS frontend without a signed-in user, such as its static assets',
+      format: Array,
+      default: ['/public/', '/assets/', '/favicon.ico'],
+      env: 'INS_FRONTEND_PUBLIC_PATH_PREFIXES'
     }
   },
   redis: {
