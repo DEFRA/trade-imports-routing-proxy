@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import { NodePackageImporter } from 'sass-embedded'
 
 export default defineConfig({
-  base: '/public',
+  base: '/routing-proxy-public',
   build: {
     outDir: '.public',
     manifest: true,

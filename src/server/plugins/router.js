@@ -1,8 +1,7 @@
 import inert from '@hapi/inert'
 
-import { home } from '../routes/home/index.js'
-import { about } from '../routes/about/index.js'
 import { signIn } from '../routes/sign-in/index.js'
+import { forwardToInsFrontend } from '../routes/forward/index.js'
 import { health } from '../routes/health/index.js'
 import { cookies } from '../routes/cookies/controller.js'
 import { serveStaticFiles } from './serve-static-files.js'
@@ -23,7 +22,7 @@ async function registerStaticAssets(server) {
   await server.register({
     plugin: (await import('@defra/hapi-connect')).default,
     options: {
-      path: '/public',
+      path: config.get('assetPath'),
       middleware: [vite.middlewares]
     }
   })
@@ -36,8 +35,9 @@ export const router = {
       await server.register([inert])
       await server.register([health])
       await server.register([cookies])
-      await server.register([home, about, signIn])
+      await server.register([signIn])
       await registerStaticAssets(server)
+      await server.register([forwardToInsFrontend])
     }
   }
 }

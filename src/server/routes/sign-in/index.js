@@ -1,9 +1,11 @@
 import {
+  rememberReturnPath,
   signInController,
   signInCallbackController,
-  signedInController
+  signedInController,
+  signOutController
 } from './controller.js'
-import { callbackPath, signedInPath, signInPath } from './paths.js'
+import { callbackPath, signedInPath, signInPath, signOutPath } from './paths.js'
 
 export const signIn = {
   plugin: {
@@ -13,7 +15,10 @@ export const signIn = {
         {
           method: 'GET',
           path: signInPath,
-          options: { auth: 'defra-id' },
+          options: {
+            auth: 'defra-id',
+            ext: { onPreAuth: { method: rememberReturnPath } }
+          },
           ...signInController
         },
         {
@@ -26,6 +31,11 @@ export const signIn = {
           method: 'GET',
           path: signedInPath,
           ...signedInController
+        },
+        {
+          method: 'GET',
+          path: signOutPath,
+          ...signOutController
         }
       ])
     }

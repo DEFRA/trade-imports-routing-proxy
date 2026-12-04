@@ -5,12 +5,14 @@ import { config } from '#/config/config.js'
 const sessionConfig = config.get('session')
 
 /**
- * Set options.maxCookieSize to 0 to always use server-side storage
+ * maxCookieSize 0 keeps the whole session, Defra ID tokens included, in the
+ * server-side cache, never in the cookie.
  */
 export const sessionCache = {
   plugin: yar,
   options: {
-    name: sessionConfig.cache.name,
+    name: sessionConfig.cookie.name,
+    maxCookieSize: 0,
     cache: {
       cache: sessionConfig.cache.name,
       expiresIn: sessionConfig.cache.ttl

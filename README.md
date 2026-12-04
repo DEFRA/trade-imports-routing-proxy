@@ -4,10 +4,44 @@
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=DEFRA_trade-imports-routing-proxy&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=DEFRA_trade-imports-routing-proxy)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=DEFRA_trade-imports-routing-proxy&metric=coverage)](https://sonarcloud.io/summary/new_code?id=DEFRA_trade-imports-routing-proxy)
 
-The public entry point for the Import Notification Service (INS). It will serve the public INS URLs and forward each
-request to the INS service the path addresses. For now it serves the template's pages and `/health`, and signs a user
-in through the Defra ID stub (`/auth/sign-in`, `/auth/sign-in-oidc` and `/auth/signed-in`) to show what the sign-in
-returns.
+The public entry point for the Import Notification Service (INS). It signs the user in with Defra ID, keeps their
+tokens in its server-side session, and forwards every other request to the INS frontend with the user's Defra ID access
+token as a Bearer token. The INS frontend never runs the sign-in itself.
+
+## Sign-in and forwarding
+
+| Path                                             | Served by                                                                |
+| ------------------------------------------------ | ------------------------------------------------------------------------ |
+| `/auth/sign-in`, `/auth/sign-in-oidc`            | Defra ID sign-in. `?redirect=/path` sets where the user returns to       |
+| `/auth/sign-out`                                 | Ends the session here, then sends the user to the Defra ID sign-out page |
+| `/auth/signed-in`                                | Diagnostic page listing the claims Defra ID returned                     |
+| `/health`, `/cookies`, `/routing-proxy-public/*` | This service                                                             |
+| everything else                                  | Forwarded to `INS_FRONTEND_URL`, same path and query                     |
+
+- A forwarded request needs a signed-in user, except paths starting with one of `INS_FRONTEND_PUBLIC_PATH_PREFIXES`
+  (default `/public/`, `/assets/`, `/favicon.ico`), which are forwarded with no Authorization header.
+- With no signed-in user, a GET or HEAD is redirected to `/auth/sign-in?redirect=<path>`. Any other method gets 401.
+- The access token is refreshed with the refresh token when it expires within `DEFRA_ID_TOKEN_REFRESH_WINDOW_SECONDS`
+  (default 60). If the refresh fails, the user is signed out.
+- Any Authorization header sent by the browser is dropped. Cookies are passed through both ways, so the INS frontend's
+  own session and CSRF cookies keep working. Both services share one `crumb` cookie, which @hapi/crumb allows because the
+  token is the same unsigned value for both.
+- This service's own cookies are `routing-proxy-session` and `routing-proxy-bell`, so they never clash with the INS
+  frontend's cookies on the same origin. Its assets are served under `/routing-proxy-public`, leaving `/public` to the
+  INS frontend.
+
+| Variable                                                                                 | Default                                   | Purpose                                               |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------------------- |
+| `INS_FRONTEND_URL`                                                                       | `http://localhost:3002`                   | Where requests are forwarded                          |
+| `INS_FRONTEND_PUBLIC_PATH_PREFIXES`                                                      | `/public/,/assets/,/favicon.ico`          | Forwarded without sign-in                             |
+| `DEFRA_ID_OIDC_CONFIGURATION_URL`                                                        | the local stub                            | Defra ID discovery document                           |
+| `DEFRA_ID_CLIENT_ID`, `DEFRA_ID_CLIENT_SECRET`, `DEFRA_ID_SERVICE_ID`, `DEFRA_ID_POLICY` | stub values                               | Defra ID client registration. The secret is sensitive |
+| `DEFRA_ID_REDIRECT_URL`                                                                  | `http://localhost:3000/auth/sign-in-oidc` | Registered callback URL                               |
+| `DEFRA_ID_SIGN_OUT_REDIRECT_URL`                                                         | `http://localhost:3000/`                  | Where Defra ID returns the user after sign-out        |
+| `DEFRA_ID_TOKEN_REFRESH_WINDOW_SECONDS`                                                  | `60`                                      | How early the access token is refreshed               |
+| `SESSION_COOKIE_NAME`, `SESSION_COOKIE_PASSWORD`                                         | `routing-proxy-session`, dev value        | Session cookie. Set a real password outside local     |
+
+The INS frontend must run with `AUTH_MODE=proxy` (see its README).
 
 Built from the Core Delivery Platform Node.js Frontend Template.
 
