@@ -114,7 +114,7 @@ describe('#signInCallbackController', () => {
           }
         }
       },
-      yar: { set: vi.fn() },
+      yar: { set: vi.fn(), get: vi.fn(), clear: vi.fn() },
       logger
     }
     const h = { redirect: vi.fn() }
@@ -180,7 +180,7 @@ describe('Sign-in routes', () => {
     })
 
     expect(callback.statusCode).toBe(statusCodes.redirectFound)
-    expect(callback.headers.location).toBe('/auth/signed-in')
+    expect(callback.headers.location).toBe('/')
 
     const signedIn = await server.inject({
       method: 'GET',
@@ -346,6 +346,32 @@ describe('Sign-in through the identity provider token endpoint', () => {
     await tokenEndpoint.stop()
   })
 
+  async function completeSignIn(signInUrl) {
+    const signIn = await server.inject({ method: 'GET', url: signInUrl })
+    const state = new URL(signIn.headers.location).searchParams.get('state')
+    return server.inject({
+      method: 'GET',
+      url: `/auth/sign-in-oidc?code=code-1&state=${state}`,
+      headers: { cookie: cookieHeaderFrom(signIn) }
+    })
+  }
+
+  test('A sign-in started with a redirect path returns the user to that path', async () => {
+    const callback = await completeSignIn(
+      `/auth/sign-in?redirect=${encodeURIComponent('/address-book?page=2')}`
+    )
+
+    expect(callback.headers.location).toBe('/address-book?page=2')
+  })
+
+  test('A sign-in started with an off-site redirect returns the user to the home page', async () => {
+    const callback = await completeSignIn(
+      `/auth/sign-in?redirect=${encodeURIComponent('//evil.example.com')}`
+    )
+
+    expect(callback.headers.location).toBe('/')
+  })
+
   test('A callback with the code and state shows the ID token claims and the token response the token endpoint returned', async () => {
     const signIn = await server.inject({ method: 'GET', url: '/auth/sign-in' })
     const state = new URL(signIn.headers.location).searchParams.get('state')
@@ -363,7 +389,7 @@ describe('Sign-in through the identity provider token endpoint', () => {
     const $ = cheerio.load(signedIn.payload)
     const { iat, exp } = Jwt.token.decode(idToken).decoded.payload
 
-    expect(callback.headers.location).toBe('/auth/signed-in')
+    expect(callback.headers.location).toBe('/')
     expect(summaryRows($, 'id-token-claims')).toEqual([
       ['iss', discoveryDocument.issuer],
       ['sessionId', 'session-1'],

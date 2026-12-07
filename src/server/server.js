@@ -1,6 +1,7 @@
 import path from 'path'
 import hapi from '@hapi/hapi'
 import Scooter from '@hapi/scooter'
+import H2o2 from '@hapi/h2o2'
 
 import { router } from './plugins/router.js'
 import { config } from '#/config/config.js'
@@ -65,6 +66,7 @@ export async function createServer() {
     sessionCache,
     nunjucksConfig,
     Scooter,
+    H2o2,
     csrf,
     cookieConsent,
     auth,
