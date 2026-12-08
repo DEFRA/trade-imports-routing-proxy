@@ -4,14 +4,10 @@ import { fileURLToPath } from 'node:url'
 
 import convictFormatWithValidator from 'convict-format-with-validator'
 
-import { callbackPath } from '#/server/routes/sign-in/paths.js'
-
 const dirname = path.dirname(fileURLToPath(import.meta.url))
 
-const fourHoursMs = 14400000
 const oneWeekMs = 604800000
 const defaultPort = 3000
-const defraIdStubPolicy = 'b2c_1a_cui_cpdev_signupsigninsfi'
 
 const isProduction = process.env.NODE_ENV === 'production'
 const isTest = process.env.NODE_ENV === 'test'
@@ -116,127 +112,6 @@ export const config = convict({
     format: Boolean,
     default: isProduction,
     env: 'ENABLE_SECURE_CONTEXT'
-  },
-  session: {
-    cache: {
-      engine: {
-        doc: 'backend cache is written to',
-        format: ['redis', 'memory'],
-        default: isProduction ? 'redis' : 'memory',
-        env: 'SESSION_CACHE_ENGINE'
-      },
-      name: {
-        doc: 'server side session cache name',
-        format: String,
-        default: 'session',
-        env: 'SESSION_CACHE_NAME'
-      },
-      ttl: {
-        doc: 'server side session cache ttl',
-        format: Number,
-        default: fourHoursMs,
-        env: 'SESSION_CACHE_TTL'
-      }
-    },
-    cookie: {
-      ttl: {
-        doc: 'Session cookie ttl',
-        format: Number,
-        default: fourHoursMs,
-        env: 'SESSION_COOKIE_TTL'
-      },
-      password: {
-        doc: 'session cookie password',
-        format: String,
-        default: 'the-password-must-be-at-least-32-characters-long',
-        env: 'SESSION_COOKIE_PASSWORD',
-        sensitive: true
-      },
-      secure: {
-        doc: 'set secure flag on cookie',
-        format: Boolean,
-        default: isProduction,
-        env: 'SESSION_COOKIE_SECURE'
-      }
-    }
-  },
-  defraId: {
-    oidcDiscoveryUrl: {
-      doc: 'Defra ID OIDC well-known configuration URL',
-      format: 'url',
-      default: `http://localhost:3007/idphub/b2c/${defraIdStubPolicy}/.well-known/openid-configuration`,
-      env: 'DEFRA_ID_OIDC_CONFIGURATION_URL'
-    },
-    clientId: {
-      doc: 'Defra ID client ID',
-      format: String,
-      default: 'test-client-id',
-      env: 'DEFRA_ID_CLIENT_ID'
-    },
-    clientSecret: {
-      doc: 'Defra ID client secret',
-      format: String,
-      default: 'test-secret',
-      env: 'DEFRA_ID_CLIENT_SECRET',
-      sensitive: true
-    },
-    serviceId: {
-      doc: 'Defra ID service ID',
-      format: String,
-      default: 'trade-imports-routing-proxy',
-      env: 'DEFRA_ID_SERVICE_ID'
-    },
-    policy: {
-      doc: 'Defra ID B2C policy name',
-      format: String,
-      default: defraIdStubPolicy,
-      env: 'DEFRA_ID_POLICY'
-    },
-    redirectUrl: {
-      doc: 'Redirect URL after Defra ID sign-in (OIDC callback)',
-      format: 'url',
-      default: `http://localhost:${defaultPort}${callbackPath}`,
-      env: 'DEFRA_ID_REDIRECT_URL'
-    }
-  },
-  redis: {
-    host: {
-      doc: 'Redis cache host',
-      format: String,
-      default: '127.0.0.1',
-      env: 'REDIS_HOST'
-    },
-    username: {
-      doc: 'Redis cache username',
-      format: String,
-      default: '',
-      env: 'REDIS_USERNAME'
-    },
-    password: {
-      doc: 'Redis cache password',
-      format: '*',
-      default: '',
-      sensitive: true,
-      env: 'REDIS_PASSWORD'
-    },
-    keyPrefix: {
-      doc: 'Redis cache key prefix name used to isolate the cached results across multiple clients',
-      format: String,
-      default: 'trade-imports-routing-proxy:',
-      env: 'REDIS_KEY_PREFIX'
-    },
-    useSingleInstanceCache: {
-      doc: 'Connect to a single instance of redis instead of a cluster.',
-      format: Boolean,
-      default: !isProduction,
-      env: 'USE_SINGLE_INSTANCE_CACHE'
-    },
-    useTLS: {
-      doc: 'Connect to redis using TLS',
-      format: Boolean,
-      default: isProduction,
-      env: 'REDIS_TLS'
-    }
   },
   nunjucks: {
     watch: {
