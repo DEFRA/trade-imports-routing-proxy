@@ -5,20 +5,16 @@
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=DEFRA_trade-imports-routing-proxy&metric=coverage)](https://sonarcloud.io/summary/new_code?id=DEFRA_trade-imports-routing-proxy)
 
 The public entry point for the Import Notification Service (INS). It will serve the public INS URLs and forward each
-request to the INS service the path addresses. For now it serves the template's pages and `/health`, and signs a user
-in through the Defra ID stub (`/auth/sign-in`, `/auth/sign-in-oidc` and `/auth/signed-in`) to show what the sign-in
-returns.
+request to the INS service the path addresses. For now it serves the template's pages and `/health`. It signs no one in
+and holds no session.
 
 Built from the Core Delivery Platform Node.js Frontend Template.
 
 - [Requirements](#requirements)
   - [Node.js](#nodejs)
-- [Server-side Caching](#server-side-caching)
-- [Redis](#redis)
 - [Local Development](#local-development)
   - [Setup](#setup)
   - [Development](#development)
-  - [Signing in locally](#signing-in-locally)
   - [Production](#production)
   - [Npm scripts](#npm-scripts)
   - [Update dependencies](#update-dependencies)
@@ -45,25 +41,6 @@ To use the correct version of Node.js for this application, via nvm:
 cd trade-imports-routing-proxy
 nvm use
 ```
-
-## Server-side Caching
-
-We use Catbox for server-side caching. By default the service will use CatboxRedis when deployed and CatboxMemory for
-local development.
-You can override the default behaviour by setting the `SESSION_CACHE_ENGINE` environment variable to either `redis` or
-`memory`.
-
-Please note: CatboxMemory (`memory`) is _not_ suitable for production use! The cache will not be shared between each
-instance of the service and it will not persist between restarts.
-
-## Redis
-
-Redis is an in-memory key-value store. Every instance of a service has access to the same Redis key-value store similar
-to how services might have a database (or MongoDB). All frontend services are given access to a namespaced prefixed that
-matches the service name. e.g. `my-service` will have access to everything in Redis that is prefixed with `my-service`.
-
-If your service does not require a session cache to be shared between instances or if you don't require Redis, you can
-disable setting `SESSION_CACHE_ENGINE=false` or changing the default value in `src/config/index.js`.
 
 ## Proxy
 
@@ -102,18 +79,6 @@ To run the application in `development` mode run:
 ```bash
 npm run dev
 ```
-
-### Signing in locally
-
-Sign-in needs the Defra ID stub answering on port 3007. Either:
-
-- start the workspace stack, which runs `trade-imports-defra-id-stub`, or
-- run [trade-imports-defra-id-stub](https://github.com/DEFRA/trade-imports-defra-id-stub) natively with `npm run dev`
-
-The redirect URL must be on the port this service listens on. By default the service listens on port 3000 and
-redirects to `http://localhost:3000/auth/sign-in-oidc`. If you set `PORT`, set `DEFRA_ID_REDIRECT_URL` to match.
-
-To point at a different stub or policy, set `DEFRA_ID_OIDC_CONFIGURATION_URL`.
 
 ### Production
 
@@ -192,10 +157,8 @@ docker run -p 3000:3000 trade-imports-routing-proxy
 A local environment with:
 
 - Floci (replacing Localstack) for AWS services (S3, SQS)
-- Redis
 - MongoDB
-- This service, signing in through the Defra ID stub on the host's port 3007 (see
-  [Signing in locally](#signing-in-locally)).
+- This service
 - A commented out backend example.
 
 ```bash

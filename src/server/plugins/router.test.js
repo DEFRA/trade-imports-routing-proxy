@@ -5,8 +5,6 @@ import { router } from './router.js'
 describe('#router', () => {
   test('Should fail to register when the static files cannot be registered', async () => {
     const server = Hapi.server()
-    server.auth.scheme('unused', () => ({ authenticate: () => null }))
-    server.auth.strategy('defra-id', 'unused')
     server.route({
       method: 'GET',
       path: '/favicon.ico',
