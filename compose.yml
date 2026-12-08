@@ -13,13 +13,6 @@ services:
     networks:
       - cdp-tenant
 
-  redis:
-    image: redis:7.2.3-alpine3.18
-    ports:
-      - '6379:6379'
-    networks:
-      - cdp-tenant
-
   mongodb:
     image: mongo:7.0.28
     networks:
@@ -44,25 +37,15 @@ services:
       - '3000:3000'
     links:
       - 'floci:floci'
-      - 'redis:redis'
-    extra_hosts:
-      - 'host.docker.internal:host-gateway'
     depends_on:
       floci:
         condition: service_healthy
-      redis:
-        condition: service_started
     env_file:
       - 'compose/aws.env'
     environment:
       PORT: 3000
       NODE_ENV: production
-      REDIS_HOST: redis
       LOG_FORMAT: pino-pretty
-      SESSION_COOKIE_SECURE: false
-      USE_SINGLE_INSTANCE_CACHE: true
-      REDIS_TLS: false
-      DEFRA_ID_OIDC_CONFIGURATION_URL: http://host.docker.internal:3007/idphub/b2c/b2c_1a_cui_cpdev_signupsigninsfi/.well-known/openid-configuration
     networks:
       - cdp-tenant
 
