@@ -63,6 +63,7 @@
   },
   "devDependencies": {
     "@babel/preset-env": "8.1.4",
+    "@defra/cdp-log-pipeline": "0.1.0",
     "@defra/hapi-connect": "1.0.3",
     "@vitest/coverage-v8": "5.1.2",
     "audit-ci": "7.1.0",

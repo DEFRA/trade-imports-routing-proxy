@@ -1,4 +1,5 @@
 import { statusCodes } from '../constants/status-codes.js'
+import { responseStatusFields } from './logging/log-fields.js'
 
 function statusCodeMessage(statusCode) {
   switch (statusCode) {
@@ -26,7 +27,13 @@ export function catchAll(request, h) {
   const errorMessage = statusCodeMessage(statusCode)
 
   if (statusCode >= statusCodes.internalServerError) {
-    request.logger.error(response?.stack)
+    request.logger.error(
+      {
+        err: response.data?.cause ?? response,
+        ...responseStatusFields(statusCode)
+      },
+      'Request failed'
+    )
   }
 
   return h

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { config } from '#/config/config.js'
 import { buildNavigation } from './build-navigation.js'
 import { createLogger } from '#/server/common/helpers/logging/logger.js'
+import { tenantFields } from '#/server/common/helpers/logging/log-fields.js'
 
 const logger = createLogger()
 const assetPath = config.get('assetPath')
@@ -24,7 +25,13 @@ export function context(request) {
     try {
       viteManifest = JSON.parse(readFileSync(manifestPath, 'utf-8'))
     } catch (error) {
-      logger.error(`Vite ${path.basename(manifestPath)} not found`)
+      logger.error(
+        {
+          err: error,
+          ...tenantFields({ manifestName: path.basename(manifestPath) })
+        },
+        'Vite manifest not found'
+      )
     }
   }
 
