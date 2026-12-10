@@ -5,13 +5,14 @@
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=DEFRA_trade-imports-routing-proxy&metric=coverage)](https://sonarcloud.io/summary/new_code?id=DEFRA_trade-imports-routing-proxy)
 
 The public entry point for the Import Notification Service (INS). It will serve the public INS URLs and forward each
-request to the INS service the path addresses. For now it serves the template's pages and `/health`. It signs no one in
-and holds no session.
+request to the INS service the path addresses. For now it forwards `/auth/next` and every path under it to the INS front
+door, and serves the template's pages and `/health`. It signs no one in and holds no session.
 
 Built from the Core Delivery Platform Node.js Frontend Template.
 
 - [Requirements](#requirements)
   - [Node.js](#nodejs)
+- [Forwarding](#forwarding)
 - [Local Development](#local-development)
   - [Setup](#setup)
   - [Development](#development)
@@ -41,6 +42,19 @@ To use the correct version of Node.js for this application, via nvm:
 cd trade-imports-routing-proxy
 nvm use
 ```
+
+## Forwarding
+
+When `TRADE_IMPORTS_INS_FRONTEND_URL` is set, every request on `/auth/next` or under it goes to that address, through
+[`@hapi/h2o2`](https://hapi.dev/module/h2o2/). Unset, nothing is forwarded and those paths answer 404. The forwarded
+paths live in `src/server/routes/forwarding/index.js`.
+
+- The request's method, path, query, body and cookies go through unchanged, including cookies whose names this service
+  also uses, such as `crumb`. `X-Forwarded-For`, `-Port`, `-Proto` and `-Host` are added.
+- The response's status, headers and `Set-Cookie` come back unchanged. This service adds no content security policy and
+  sets no `crumb` cookie on them, and does not check a crumb on a forwarded POST: the service it forwards to does its
+  own.
+- When the address does not answer, the request gets this service's 502 error page.
 
 ## Proxy
 

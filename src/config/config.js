@@ -107,6 +107,15 @@ export const config = convict({
     default: null,
     env: 'HTTP_PROXY'
   },
+  tradeImportsInsFrontend: {
+    baseUrl: {
+      doc: 'Trade Imports INS Frontend base URL, as this service reaches it. Requests on the paths it serves are forwarded there; unset, nothing is forwarded.',
+      format: 'url',
+      nullable: true,
+      default: null,
+      env: 'TRADE_IMPORTS_INS_FRONTEND_URL'
+    }
+  },
   isSecureContextEnabled: {
     doc: 'Enable Secure Context',
     format: Boolean,
