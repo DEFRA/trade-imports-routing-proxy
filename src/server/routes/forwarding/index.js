@@ -13,10 +13,10 @@ export const isForwardedPath = (path) =>
       path === forwardedPath || path.startsWith(`${forwardedPath}/`)
   )
 
-const forwardTo = (baseUrl) => ({
+const forwardTo = (internalUrl) => ({
   proxy: {
     mapUri: (request) => ({
-      uri: `${baseUrl}${request.path}${request.url.search}`
+      uri: `${internalUrl}${request.path}${request.url.search}`
     }),
     passThrough: true,
     localStatePassThrough: true,
@@ -24,7 +24,7 @@ const forwardTo = (baseUrl) => ({
   }
 })
 
-const forwardingRoutes = (baseUrl) =>
+const forwardingRoutes = (internalUrl) =>
   insFrontendPaths.flatMap((forwardedPath) =>
     [forwardedPath, `${forwardedPath}/{path*}`].map((path) => ({
       method: '*',
@@ -33,7 +33,7 @@ const forwardingRoutes = (baseUrl) =>
         plugins: { blankie: false },
         payload: { output: 'stream', parse: false }
       },
-      handler: forwardTo(baseUrl)
+      handler: forwardTo(internalUrl)
     }))
   )
 
@@ -41,19 +41,19 @@ export const forwarding = {
   plugin: {
     name: 'forwarding',
     async register(server) {
-      const baseUrl = config.get('tradeImportsInsFrontend.baseUrl')
-      if (!baseUrl) {
+      const internalUrl = config.get('tradeImportsInsFrontend.internalUrl')
+      if (!internalUrl) {
         logger.info(
-          'No Trade Imports INS Frontend base URL set, nothing forwarded'
+          'No Trade Imports INS Frontend internal URL set, nothing forwarded'
         )
         return
       }
 
-      const insFrontendBaseUrl = baseUrl.replace(/\/$/, '')
+      const insFrontendInternalUrl = internalUrl.replace(/\/$/, '')
       await server.register(H2o2)
-      server.route(forwardingRoutes(insFrontendBaseUrl))
+      server.route(forwardingRoutes(insFrontendInternalUrl))
       logger.info(
-        `Forwarding ${insFrontendPaths.join(', ')} to the Trade Imports INS Frontend at ${insFrontendBaseUrl}`
+        `Forwarding ${insFrontendPaths.join(', ')} to the Trade Imports INS Frontend at ${insFrontendInternalUrl}`
       )
     }
   }

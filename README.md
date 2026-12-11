@@ -45,7 +45,7 @@ nvm use
 
 ## Forwarding
 
-When `TRADE_IMPORTS_INS_FRONTEND_URL` is set, every request on `/auth/next` or under it goes to that address, through
+When `TRADE_IMPORTS_INS_FRONTEND_INTERNAL_URL` is set, every request on `/auth/next` or under it goes to that address, through
 [`@hapi/h2o2`](https://hapi.dev/module/h2o2/). Unset, nothing is forwarded and those paths answer 404. The forwarded
 paths live in `src/server/routes/forwarding/index.js`.
 

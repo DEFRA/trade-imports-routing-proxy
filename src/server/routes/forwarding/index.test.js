@@ -37,8 +37,8 @@ const startInsFrontend = async () => {
   return { insFrontend, received }
 }
 
-const startProxyForwardingTo = async (baseUrl) => {
-  config.set('tradeImportsInsFrontend.baseUrl', baseUrl)
+const startProxyForwardingTo = async (internalUrl) => {
+  config.set('tradeImportsInsFrontend.internalUrl', internalUrl)
   const server = await createServer()
   await server.initialize()
   return server
@@ -60,13 +60,13 @@ describe('#isForwardedPath', () => {
 })
 
 describe('#forwarding', () => {
-  const originalBaseUrl = config.get('tradeImportsInsFrontend.baseUrl')
+  const originalInternalUrl = config.get('tradeImportsInsFrontend.internalUrl')
 
   afterAll(() => {
-    config.set('tradeImportsInsFrontend.baseUrl', originalBaseUrl)
+    config.set('tradeImportsInsFrontend.internalUrl', originalInternalUrl)
   })
 
-  describe('with a Trade Imports INS Frontend base URL', () => {
+  describe('with a Trade Imports INS Frontend internal URL', () => {
     let proxy
     let insFrontend
     let received
@@ -177,7 +177,7 @@ describe('#forwarding', () => {
     })
   })
 
-  describe('with no Trade Imports INS Frontend base URL', () => {
+  describe('with no Trade Imports INS Frontend internal URL', () => {
     let proxy
 
     beforeAll(async () => {
