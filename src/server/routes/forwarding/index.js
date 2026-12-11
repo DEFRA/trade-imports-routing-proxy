@@ -49,8 +49,12 @@ export const forwarding = {
         return
       }
 
+      const insFrontendBaseUrl = baseUrl.replace(/\/$/, '')
       await server.register(H2o2)
-      server.route(forwardingRoutes(baseUrl.replace(/\/$/, '')))
+      server.route(forwardingRoutes(insFrontendBaseUrl))
+      logger.info(
+        `Forwarding ${insFrontendPaths.join(', ')} to the Trade Imports INS Frontend at ${insFrontendBaseUrl}`
+      )
     }
   }
 }
