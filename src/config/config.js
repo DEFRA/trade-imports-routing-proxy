@@ -116,6 +116,15 @@ export const config = convict({
       env: 'TRADE_IMPORTS_INS_FRONTEND_INTERNAL_URL'
     }
   },
+  tradeImportsInsAdministration: {
+    internalUrl: {
+      doc: 'Trade Imports INS Administration internal URL, which requests under /administration/next are forwarded to, without the /administration prefix; unset, they are not forwarded.',
+      format: 'url',
+      nullable: true,
+      default: null,
+      env: 'TRADE_IMPORTS_INS_ADMINISTRATION_INTERNAL_URL'
+    }
+  },
   isSecureContextEnabled: {
     doc: 'Enable Secure Context',
     format: Boolean,

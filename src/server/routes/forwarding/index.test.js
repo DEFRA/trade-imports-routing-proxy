@@ -5,12 +5,12 @@ import { createServer } from '#/server/server.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { isForwardedPath } from './index.js'
 
-const insFrontendCsp = "default-src 'self'; form-action 'self'"
+const upstreamCsp = "default-src 'self'; form-action 'self'"
 
-const startInsFrontend = async () => {
+const startUpstream = async () => {
   const received = []
-  const insFrontend = hapi.server({ host: '127.0.0.1', port: 0 })
-  insFrontend.route({
+  const upstream = hapi.server({ host: '127.0.0.1', port: 0 })
+  upstream.route({
     method: '*',
     path: '/{path*}',
     options: { payload: { parse: false } },
@@ -20,50 +20,68 @@ const startInsFrontend = async () => {
         path: request.path,
         search: request.url.search,
         cookie: request.headers.cookie,
+        forwardedPrefix: request.headers['x-forwarded-prefix'],
         payload: request.payload?.toString()
       })
       return h
         .response()
         .code(statusCodes.redirectFound)
         .header('location', 'http://localhost:3004/gbn-ag/notifications/123')
-        .header('content-security-policy', insFrontendCsp)
+        .header('content-security-policy', upstreamCsp)
         .header('set-cookie', [
           '__Host-ins-session=sealed; Path=/; Secure; HttpOnly; SameSite=Lax',
           '__Host-ins-signin-binding=; Path=/; Secure; HttpOnly; Max-Age=0'
         ])
     }
   })
-  await insFrontend.start()
-  return { insFrontend, received }
+  await upstream.start()
+  return { upstream, received }
 }
 
-const startProxyForwardingTo = async (internalUrl) => {
-  config.set('tradeImportsInsFrontend.internalUrl', internalUrl)
+const startProxyForwardingTo = async ({
+  insFrontendUrl = null,
+  insAdministrationUrl = null
+}) => {
+  config.set('tradeImportsInsFrontend.internalUrl', insFrontendUrl)
+  config.set('tradeImportsInsAdministration.internalUrl', insAdministrationUrl)
   const server = await createServer()
   await server.initialize()
   return server
 }
 
 describe('#isForwardedPath', () => {
-  test('Should treat /auth/next and every path under it as forwarded, and /auth/nextx, /auth/sign-in and / as not', () => {
+  test('Should treat /auth/next, /administration/next and every path under them as forwarded, and their neighbours as not', () => {
     expect(
       [
         '/auth/next',
         '/auth/next/sign-in',
         '/auth/next/callback',
+        '/administration/next',
+        '/administration/next/session',
         '/auth/nextx',
         '/auth/sign-in',
+        '/administration',
+        '/administration/nextx',
         '/'
       ].map(isForwardedPath)
-    ).toEqual([true, true, true, false, false, false])
+    ).toEqual([true, true, true, true, true, false, false, false, false, false])
   })
 })
 
 describe('#forwarding', () => {
-  const originalInternalUrl = config.get('tradeImportsInsFrontend.internalUrl')
+  const originalInsFrontendUrl = config.get(
+    'tradeImportsInsFrontend.internalUrl'
+  )
+  const originalInsAdministrationUrl = config.get(
+    'tradeImportsInsAdministration.internalUrl'
+  )
 
   afterAll(() => {
-    config.set('tradeImportsInsFrontend.internalUrl', originalInternalUrl)
+    config.set('tradeImportsInsFrontend.internalUrl', originalInsFrontendUrl)
+    config.set(
+      'tradeImportsInsAdministration.internalUrl',
+      originalInsAdministrationUrl
+    )
   })
 
   describe('with a Trade Imports INS Frontend internal URL', () => {
@@ -72,8 +90,10 @@ describe('#forwarding', () => {
     let received
 
     beforeAll(async () => {
-      ;({ insFrontend, received } = await startInsFrontend())
-      proxy = await startProxyForwardingTo(insFrontend.info.uri)
+      ;({ upstream: insFrontend, received } = await startUpstream())
+      proxy = await startProxyForwardingTo({
+        insFrontendUrl: insFrontend.info.uri
+      })
     })
 
     afterAll(async () => {
@@ -85,7 +105,7 @@ describe('#forwarding', () => {
       received.length = 0
     })
 
-    test('Should forward a GET with its path, query and every cookie, the proxy-declared crumb included', async () => {
+    test('Should forward a GET with its path, query and every cookie, the proxy-declared crumb included, and no forwarded prefix', async () => {
       await proxy.inject({
         method: 'GET',
         url: '/auth/next/callback?code=code-1&state=state-1',
@@ -102,6 +122,7 @@ describe('#forwarding', () => {
           search: '?code=code-1&state=state-1',
           cookie:
             '__Host-ins-signin-binding=binding-1;crumb=ins-frontend-crumb',
+          forwardedPrefix: undefined,
           payload: undefined
         }
       ])
@@ -125,7 +146,7 @@ describe('#forwarding', () => {
           '__Host-ins-session=sealed; Path=/; Secure; HttpOnly; SameSite=Lax',
           '__Host-ins-signin-binding=; Path=/; Secure; HttpOnly; Max-Age=0'
         ],
-        contentSecurityPolicy: insFrontendCsp
+        contentSecurityPolicy: upstreamCsp
       })
     })
 
@@ -151,16 +172,108 @@ describe('#forwarding', () => {
 
       expect(received.map(({ path }) => path)).toEqual(['/auth/next'])
     })
+
+    test('Should answer 404 Not Found on /administration/next/session, with no Trade Imports INS Administration internal URL', async () => {
+      const { statusCode } = await proxy.inject({
+        method: 'GET',
+        url: '/administration/next/session'
+      })
+
+      expect({ statusCode, received }).toEqual({
+        statusCode: statusCodes.notFound,
+        received: []
+      })
+    })
+  })
+
+  describe('with a Trade Imports INS Administration internal URL', () => {
+    let proxy
+    let insAdministration
+    let received
+
+    beforeAll(async () => {
+      ;({ upstream: insAdministration, received } = await startUpstream())
+      proxy = await startProxyForwardingTo({
+        insAdministrationUrl: insAdministration.info.uri
+      })
+    })
+
+    afterAll(async () => {
+      await proxy.stop({ timeout: 0 })
+      await insAdministration.stop({ timeout: 0 })
+    })
+
+    beforeEach(() => {
+      received.length = 0
+    })
+
+    test('Should forward a GET without the /administration prefix, with its query, every cookie and the prefix in X-Forwarded-Prefix', async () => {
+      await proxy.inject({
+        method: 'GET',
+        url: '/administration/next/session?from=dashboard',
+        headers: { cookie: '__Host-ins-session=sealed-1' }
+      })
+
+      expect(received).toEqual([
+        {
+          method: 'get',
+          path: '/next/session',
+          search: '?from=dashboard',
+          cookie: '__Host-ins-session=sealed-1',
+          forwardedPrefix: '/administration',
+          payload: undefined
+        }
+      ])
+    })
+
+    test('Should forward /administration/next itself as /next', async () => {
+      await proxy.inject({ method: 'GET', url: '/administration/next' })
+
+      expect(received.map(({ path }) => path)).toEqual(['/next'])
+    })
+
+    test("Should answer with ins-administration's status, location and cookies", async () => {
+      const response = await proxy.inject({
+        method: 'GET',
+        url: '/administration/next/session'
+      })
+
+      expect({
+        statusCode: response.statusCode,
+        location: response.headers.location,
+        setCookie: response.headers['set-cookie']
+      }).toEqual({
+        statusCode: statusCodes.redirectFound,
+        location: 'http://localhost:3004/gbn-ag/notifications/123',
+        setCookie: [
+          '__Host-ins-session=sealed; Path=/; Secure; HttpOnly; SameSite=Lax',
+          '__Host-ins-signin-binding=; Path=/; Secure; HttpOnly; Max-Age=0'
+        ]
+      })
+    })
+
+    test('Should answer 404 Not Found on /administration and /auth/next/sign-in, forwarding neither', async () => {
+      const statusCodesAnswered = []
+      for (const url of ['/administration', '/auth/next/sign-in']) {
+        const { statusCode } = await proxy.inject({ method: 'GET', url })
+        statusCodesAnswered.push(statusCode)
+      }
+
+      expect({ statusCodesAnswered, received }).toEqual({
+        statusCodesAnswered: [statusCodes.notFound, statusCodes.notFound],
+        received: []
+      })
+    })
   })
 
   describe('with a Trade Imports INS Frontend that does not answer', () => {
     let proxy
 
     beforeAll(async () => {
-      const { insFrontend } = await startInsFrontend()
-      const unansweredUrl = insFrontend.info.uri
-      await insFrontend.stop({ timeout: 0 })
-      proxy = await startProxyForwardingTo(unansweredUrl)
+      const { upstream } = await startUpstream()
+      const unansweredUrl = upstream.info.uri
+      await upstream.stop({ timeout: 0 })
+      proxy = await startProxyForwardingTo({ insFrontendUrl: unansweredUrl })
     })
 
     afterAll(async () => {
@@ -177,24 +290,31 @@ describe('#forwarding', () => {
     })
   })
 
-  describe('with no Trade Imports INS Frontend internal URL', () => {
+  describe('with no internal URLs', () => {
     let proxy
 
     beforeAll(async () => {
-      proxy = await startProxyForwardingTo(null)
+      proxy = await startProxyForwardingTo({})
     })
 
     afterAll(async () => {
       await proxy.stop({ timeout: 0 })
     })
 
-    test('Should answer 404 Not Found on /auth/next/sign-in', async () => {
-      const { statusCode } = await proxy.inject({
-        method: 'GET',
-        url: '/auth/next/sign-in'
-      })
+    test('Should answer 404 Not Found on /auth/next/sign-in and /administration/next/session', async () => {
+      const statusCodesAnswered = []
+      for (const url of [
+        '/auth/next/sign-in',
+        '/administration/next/session'
+      ]) {
+        const { statusCode } = await proxy.inject({ method: 'GET', url })
+        statusCodesAnswered.push(statusCode)
+      }
 
-      expect(statusCode).toBe(statusCodes.notFound)
+      expect(statusCodesAnswered).toEqual([
+        statusCodes.notFound,
+        statusCodes.notFound
+      ])
     })
   })
 })

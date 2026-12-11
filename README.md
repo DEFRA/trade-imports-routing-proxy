@@ -6,7 +6,8 @@
 
 The public entry point for the Import Notification Service (INS). It will serve the public INS URLs and forward each
 request to the INS service the path addresses. For now it forwards `/auth/next` and every path under it to the INS front
-door, and serves the template's pages and `/health`. It signs no one in and holds no session.
+door, and `/administration/next` and every path under it to INS administration, and serves the template's pages and
+`/health`. It signs no one in and holds no session.
 
 Built from the Core Delivery Platform Node.js Frontend Template.
 
@@ -45,11 +46,15 @@ nvm use
 
 ## Forwarding
 
-When `TRADE_IMPORTS_INS_FRONTEND_INTERNAL_URL` is set, every request on `/auth/next` or under it goes to that address, through
-[`@hapi/h2o2`](https://hapi.dev/module/h2o2/). Unset, nothing is forwarded and those paths answer 404. The forwarded
-paths live in `src/server/routes/forwarding/index.js`.
+Each forwarded path has its own setting, through [`@hapi/h2o2`](https://hapi.dev/module/h2o2/). With the setting unset,
+that path is not forwarded and answers 404. The forwarded paths live in `src/server/routes/forwarding/index.js`.
 
-- The request's method, path, query, body and cookies go through unchanged, including cookies whose names this service
+| Path and every path under it | Setting                                         | Forwarded as                                                          |
+| ---------------------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
+| `/auth/next`                 | `TRADE_IMPORTS_INS_FRONTEND_INTERNAL_URL`       | The same path                                                         |
+| `/administration/next`       | `TRADE_IMPORTS_INS_ADMINISTRATION_INTERNAL_URL` | Without `/administration`, with `X-Forwarded-Prefix: /administration` |
+
+- The request's method, query, body and cookies go through unchanged, including cookies whose names this service
   also uses, such as `crumb`. `X-Forwarded-For`, `-Port`, `-Proto` and `-Host` are added.
 - The response's status, headers and `Set-Cookie` come back unchanged. This service adds no content security policy and
   sets no `crumb` cookie on them, and does not check a crumb on a forwarded POST: the service it forwards to does its

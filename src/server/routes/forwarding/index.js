@@ -5,18 +5,32 @@ import { createLogger } from '#/server/common/helpers/logging/logger.js'
 
 const logger = createLogger()
 
-const insFrontendPaths = ['/auth/next']
+const upstreams = [
+  {
+    name: 'Trade Imports INS Frontend',
+    internalUrlSetting: 'tradeImportsInsFrontend.internalUrl',
+    forwardedPath: '/auth/next',
+    strippedPrefix: ''
+  },
+  {
+    name: 'Trade Imports INS Administration',
+    internalUrlSetting: 'tradeImportsInsAdministration.internalUrl',
+    forwardedPath: '/administration/next',
+    strippedPrefix: '/administration'
+  }
+]
+
+const isUnder = (path, forwardedPath) =>
+  path === forwardedPath || path.startsWith(`${forwardedPath}/`)
 
 export const isForwardedPath = (path) =>
-  insFrontendPaths.some(
-    (forwardedPath) =>
-      path === forwardedPath || path.startsWith(`${forwardedPath}/`)
-  )
+  upstreams.some(({ forwardedPath }) => isUnder(path, forwardedPath))
 
-const forwardTo = (internalUrl) => ({
+const forwardTo = (internalUrl, strippedPrefix) => ({
   proxy: {
     mapUri: (request) => ({
-      uri: `${internalUrl}${request.path}${request.url.search}`
+      uri: `${internalUrl}${request.path.slice(strippedPrefix.length)}${request.url.search}`,
+      headers: strippedPrefix ? { 'x-forwarded-prefix': strippedPrefix } : {}
     }),
     passThrough: true,
     localStatePassThrough: true,
@@ -24,37 +38,37 @@ const forwardTo = (internalUrl) => ({
   }
 })
 
-const forwardingRoutes = (internalUrl) =>
-  insFrontendPaths.flatMap((forwardedPath) =>
-    [forwardedPath, `${forwardedPath}/{path*}`].map((path) => ({
-      method: '*',
-      path,
-      options: {
-        plugins: { blankie: false },
-        payload: { output: 'stream', parse: false }
-      },
-      handler: forwardTo(internalUrl)
-    }))
-  )
+const forwardingRoutes = ({ forwardedPath, strippedPrefix }, internalUrl) =>
+  [forwardedPath, `${forwardedPath}/{path*}`].map((path) => ({
+    method: '*',
+    path,
+    options: {
+      plugins: { blankie: false },
+      payload: { output: 'stream', parse: false }
+    },
+    handler: forwardTo(internalUrl, strippedPrefix)
+  }))
 
 export const forwarding = {
   plugin: {
     name: 'forwarding',
     async register(server) {
-      const internalUrl = config.get('tradeImportsInsFrontend.internalUrl')
-      if (!internalUrl) {
-        logger.info(
-          'No Trade Imports INS Frontend internal URL set, nothing forwarded'
-        )
-        return
-      }
-
-      const insFrontendInternalUrl = internalUrl.replace(/\/$/, '')
       await server.register(H2o2)
-      server.route(forwardingRoutes(insFrontendInternalUrl))
-      logger.info(
-        `Forwarding ${insFrontendPaths.join(', ')} to the Trade Imports INS Frontend at ${insFrontendInternalUrl}`
-      )
+      for (const upstream of upstreams) {
+        const internalUrl = config.get(upstream.internalUrlSetting)
+        if (!internalUrl) {
+          logger.info(
+            `No ${upstream.name} internal URL set, ${upstream.forwardedPath} not forwarded`
+          )
+          continue
+        }
+
+        const upstreamInternalUrl = internalUrl.replace(/\/$/, '')
+        server.route(forwardingRoutes(upstream, upstreamInternalUrl))
+        logger.info(
+          `Forwarding ${upstream.forwardedPath} to the ${upstream.name} at ${upstreamInternalUrl}`
+        )
+      }
     }
   }
 }
