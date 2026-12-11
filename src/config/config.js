@@ -107,6 +107,24 @@ export const config = convict({
     default: null,
     env: 'HTTP_PROXY'
   },
+  tradeImportsInsFrontend: {
+    internalUrl: {
+      doc: 'Trade Imports INS Frontend internal URL, which requests under /auth/next are forwarded to; unset, they are not forwarded. Not the browser-visible INS front door URL the journey frontends set as TRADE_IMPORTS_INS_FRONTEND_URL.',
+      format: 'url',
+      nullable: true,
+      default: null,
+      env: 'TRADE_IMPORTS_INS_FRONTEND_INTERNAL_URL'
+    }
+  },
+  tradeImportsInsAdministration: {
+    internalUrl: {
+      doc: 'Trade Imports INS Administration internal URL, which requests under /administration/next are forwarded to, without the /administration prefix; unset, they are not forwarded.',
+      format: 'url',
+      nullable: true,
+      default: null,
+      env: 'TRADE_IMPORTS_INS_ADMINISTRATION_INTERNAL_URL'
+    }
+  },
   isSecureContextEnabled: {
     doc: 'Enable Secure Context',
     format: Boolean,
