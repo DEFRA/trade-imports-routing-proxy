@@ -55,7 +55,9 @@ export const forwarding = {
     async register(server) {
       await server.register(H2o2)
       for (const upstream of upstreams) {
-        const internalUrl = config.get(upstream.internalUrlSetting)
+        const internalUrl = config
+          .get(upstream.internalUrlSetting)
+          ?.replace(/\/$/, '')
         if (!internalUrl) {
           logger.info(
             `No ${upstream.name} internal URL set, ${upstream.forwardedPath} not forwarded`
@@ -63,10 +65,9 @@ export const forwarding = {
           continue
         }
 
-        const upstreamInternalUrl = internalUrl.replace(/\/$/, '')
-        server.route(forwardingRoutes(upstream, upstreamInternalUrl))
+        server.route(forwardingRoutes(upstream, internalUrl))
         logger.info(
-          `Forwarding ${upstream.forwardedPath} to the ${upstream.name} at ${upstreamInternalUrl}`
+          `Forwarding ${upstream.forwardedPath} to the ${upstream.name} at ${internalUrl}`
         )
       }
     }

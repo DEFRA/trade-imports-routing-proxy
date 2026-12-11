@@ -49,6 +49,39 @@ const startProxyForwardingTo = async ({
   return server
 }
 
+const useProxyForwardingToAnUpstreamAs = (internalUrlOption) => {
+  const forwarding = {}
+
+  beforeAll(async () => {
+    const { upstream, received } = await startUpstream()
+    forwarding.upstream = upstream
+    forwarding.received = received
+    forwarding.proxy = await startProxyForwardingTo({
+      [internalUrlOption]: upstream.info.uri
+    })
+  })
+
+  afterAll(async () => {
+    await forwarding.proxy.stop({ timeout: 0 })
+    await forwarding.upstream.stop({ timeout: 0 })
+  })
+
+  beforeEach(() => {
+    forwarding.received.length = 0
+  })
+
+  return forwarding
+}
+
+const statusCodesFor = async (proxy, urls) => {
+  const statusCodesAnswered = []
+  for (const url of urls) {
+    const { statusCode } = await proxy.inject({ method: 'GET', url })
+    statusCodesAnswered.push(statusCode)
+  }
+  return statusCodesAnswered
+}
+
 describe('#isForwardedPath', () => {
   test('Should treat /auth/next, /administration/next and every path under them as forwarded, and their neighbours as not', () => {
     expect(
@@ -85,28 +118,10 @@ describe('#forwarding', () => {
   })
 
   describe('with a Trade Imports INS Frontend internal URL', () => {
-    let proxy
-    let insFrontend
-    let received
-
-    beforeAll(async () => {
-      ;({ upstream: insFrontend, received } = await startUpstream())
-      proxy = await startProxyForwardingTo({
-        insFrontendUrl: insFrontend.info.uri
-      })
-    })
-
-    afterAll(async () => {
-      await proxy.stop({ timeout: 0 })
-      await insFrontend.stop({ timeout: 0 })
-    })
-
-    beforeEach(() => {
-      received.length = 0
-    })
+    const forwarding = useProxyForwardingToAnUpstreamAs('insFrontendUrl')
 
     test('Should forward a GET with its path, query and every cookie, the proxy-declared crumb included, and no forwarded prefix', async () => {
-      await proxy.inject({
+      await forwarding.proxy.inject({
         method: 'GET',
         url: '/auth/next/callback?code=code-1&state=state-1',
         headers: {
@@ -115,7 +130,7 @@ describe('#forwarding', () => {
         }
       })
 
-      expect(received).toEqual([
+      expect(forwarding.received).toEqual([
         {
           method: 'get',
           path: '/auth/next/callback',
@@ -129,7 +144,7 @@ describe('#forwarding', () => {
     })
 
     test("Should answer with ins-frontend's status, location, cookies and content security policy", async () => {
-      const response = await proxy.inject({
+      const response = await forwarding.proxy.inject({
         method: 'GET',
         url: '/auth/next/callback?code=code-1&state=state-1'
       })
@@ -151,7 +166,7 @@ describe('#forwarding', () => {
     })
 
     test('Should forward a POST sent with no crumb, body intact, without the proxy refusing it', async () => {
-      const response = await proxy.inject({
+      const response = await forwarding.proxy.inject({
         method: 'POST',
         url: '/auth/next/sign-in',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
@@ -160,7 +175,10 @@ describe('#forwarding', () => {
 
       expect({
         statusCode: response.statusCode,
-        received: received.map(({ method, payload }) => ({ method, payload }))
+        received: forwarding.received.map(({ method, payload }) => ({
+          method,
+          payload
+        }))
       }).toEqual({
         statusCode: statusCodes.redirectFound,
         received: [{ method: 'post', payload: 'relationshipId=rel-1' }]
@@ -168,18 +186,20 @@ describe('#forwarding', () => {
     })
 
     test('Should forward /auth/next itself', async () => {
-      await proxy.inject({ method: 'GET', url: '/auth/next' })
+      await forwarding.proxy.inject({ method: 'GET', url: '/auth/next' })
 
-      expect(received.map(({ path }) => path)).toEqual(['/auth/next'])
+      expect(forwarding.received.map(({ path }) => path)).toEqual([
+        '/auth/next'
+      ])
     })
 
     test('Should answer 404 Not Found on /administration/next/session, with no Trade Imports INS Administration internal URL', async () => {
-      const { statusCode } = await proxy.inject({
+      const { statusCode } = await forwarding.proxy.inject({
         method: 'GET',
         url: '/administration/next/session'
       })
 
-      expect({ statusCode, received }).toEqual({
+      expect({ statusCode, received: forwarding.received }).toEqual({
         statusCode: statusCodes.notFound,
         received: []
       })
@@ -187,39 +207,21 @@ describe('#forwarding', () => {
   })
 
   describe('with a Trade Imports INS Administration internal URL', () => {
-    let proxy
-    let insAdministration
-    let received
-
-    beforeAll(async () => {
-      ;({ upstream: insAdministration, received } = await startUpstream())
-      proxy = await startProxyForwardingTo({
-        insAdministrationUrl: insAdministration.info.uri
-      })
-    })
-
-    afterAll(async () => {
-      await proxy.stop({ timeout: 0 })
-      await insAdministration.stop({ timeout: 0 })
-    })
-
-    beforeEach(() => {
-      received.length = 0
-    })
+    const forwarding = useProxyForwardingToAnUpstreamAs('insAdministrationUrl')
 
     test('Should forward a GET without the /administration prefix, with its query, every cookie and the prefix in X-Forwarded-Prefix', async () => {
-      await proxy.inject({
+      await forwarding.proxy.inject({
         method: 'GET',
         url: '/administration/next/session?from=dashboard',
-        headers: { cookie: '__Host-ins-session=sealed-1' }
+        headers: { cookie: '__Host-ins-session=sealed-1; crumb=admin-crumb' }
       })
 
-      expect(received).toEqual([
+      expect(forwarding.received).toEqual([
         {
           method: 'get',
           path: '/next/session',
           search: '?from=dashboard',
-          cookie: '__Host-ins-session=sealed-1',
+          cookie: '__Host-ins-session=sealed-1;crumb=admin-crumb',
           forwardedPrefix: '/administration',
           payload: undefined
         }
@@ -227,13 +229,16 @@ describe('#forwarding', () => {
     })
 
     test('Should forward /administration/next itself as /next', async () => {
-      await proxy.inject({ method: 'GET', url: '/administration/next' })
+      await forwarding.proxy.inject({
+        method: 'GET',
+        url: '/administration/next'
+      })
 
-      expect(received.map(({ path }) => path)).toEqual(['/next'])
+      expect(forwarding.received.map(({ path }) => path)).toEqual(['/next'])
     })
 
     test("Should answer with ins-administration's status, location and cookies", async () => {
-      const response = await proxy.inject({
+      const response = await forwarding.proxy.inject({
         method: 'GET',
         url: '/administration/next/session'
       })
@@ -253,13 +258,12 @@ describe('#forwarding', () => {
     })
 
     test('Should answer 404 Not Found on /administration and /auth/next/sign-in, forwarding neither', async () => {
-      const statusCodesAnswered = []
-      for (const url of ['/administration', '/auth/next/sign-in']) {
-        const { statusCode } = await proxy.inject({ method: 'GET', url })
-        statusCodesAnswered.push(statusCode)
-      }
+      const statusCodesAnswered = await statusCodesFor(forwarding.proxy, [
+        '/administration',
+        '/auth/next/sign-in'
+      ])
 
-      expect({ statusCodesAnswered, received }).toEqual({
+      expect({ statusCodesAnswered, received: forwarding.received }).toEqual({
         statusCodesAnswered: [statusCodes.notFound, statusCodes.notFound],
         received: []
       })
@@ -302,14 +306,10 @@ describe('#forwarding', () => {
     })
 
     test('Should answer 404 Not Found on /auth/next/sign-in and /administration/next/session', async () => {
-      const statusCodesAnswered = []
-      for (const url of [
+      const statusCodesAnswered = await statusCodesFor(proxy, [
         '/auth/next/sign-in',
         '/administration/next/session'
-      ]) {
-        const { statusCode } = await proxy.inject({ method: 'GET', url })
-        statusCodesAnswered.push(statusCode)
-      }
+      ])
 
       expect(statusCodesAnswered).toEqual([
         statusCodes.notFound,

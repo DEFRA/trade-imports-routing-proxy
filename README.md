@@ -59,7 +59,7 @@ that path is not forwarded and answers 404. The forwarded paths live in `src/ser
 - The response's status, headers and `Set-Cookie` come back unchanged. This service adds no content security policy and
   sets no `crumb` cookie on them, and does not check a crumb on a forwarded POST: the service it forwards to does its
   own.
-- When the address does not answer, the request gets this service's 502 error page.
+- When the service a path is forwarded to does not answer, the request gets this service's 502 error page.
 
 ## Proxy
 

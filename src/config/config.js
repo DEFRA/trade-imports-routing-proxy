@@ -109,7 +109,7 @@ export const config = convict({
   },
   tradeImportsInsFrontend: {
     internalUrl: {
-      doc: 'Trade Imports INS Frontend internal URL, which requests on the paths it serves are forwarded to; unset, nothing is forwarded. Not the browser-visible INS front door URL the journey frontends set as TRADE_IMPORTS_INS_FRONTEND_URL.',
+      doc: 'Trade Imports INS Frontend internal URL, which requests under /auth/next are forwarded to; unset, they are not forwarded. Not the browser-visible INS front door URL the journey frontends set as TRADE_IMPORTS_INS_FRONTEND_URL.',
       format: 'url',
       nullable: true,
       default: null,
