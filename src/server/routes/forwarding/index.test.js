@@ -45,7 +45,7 @@ const startProxyForwardingTo = async (baseUrl) => {
 }
 
 describe('#isForwardedPath', () => {
-  test('Should forward /auth/next and every path under it, and nothing else', () => {
+  test('Should treat /auth/next and every path under it as forwarded, and /auth/nextx, /auth/sign-in and / as not', () => {
     expect(
       [
         '/auth/next',
@@ -129,7 +129,7 @@ describe('#forwarding', () => {
       })
     })
 
-    test('Should forward a POST with its body and no crumb to ins-frontend', async () => {
+    test('Should forward a POST sent with no crumb, body intact, without the proxy refusing it', async () => {
       const response = await proxy.inject({
         method: 'POST',
         url: '/auth/next/sign-in',
