@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { requestLogger } from './request-logger.js'
 import {
   ECS_PLATFORM_FIELDS,
+  ecsError,
   ecsHttpRequest,
   ecsRequestFields,
   recordEcsLogLines
@@ -131,12 +132,24 @@ describe('#requestLogger lines', () => {
     })
   })
 
-  test('Should write a failed request as an error line under a fixed message, and the completed request with status 500', async () => {
+  test('Should write a failed request as an error line under a fixed message with the error, and the completed request with status 500', async () => {
+    const requestFailed = 'Request failed'
+
     await server.inject('/broken')
 
     expect(ecsLog.levelledMessages()).toEqual([
-      { level: 'error', message: 'Request failed' },
+      { level: 'error', message: requestFailed },
       { level: INFO, message: 'Request completed' }
+    ])
+    expect(ecsLog.linesWithMessage(requestFailed)).toEqual([
+      {
+        ...ECS_PLATFORM_FIELDS,
+        'log.level': 'error',
+        message: requestFailed,
+        url: { path: '/broken' },
+        ...ecsRequestFields(),
+        error: ecsError(PAGE_FAILED)
+      }
     ])
     expect(ecsLog.lines().at(-1).http.response).toEqual({ status_code: 500 })
   })

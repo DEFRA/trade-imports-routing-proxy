@@ -43,6 +43,13 @@ export const ecsRequestFields = (method = 'GET') => ({
   http: { request: ecsHttpRequest(method) }
 })
 
+/** The ECS `error` an `Error` with `message` is written as. */
+export const ecsError = (message) => ({
+  type: 'Error',
+  message,
+  stack_trace: expect.stringContaining(`Error: ${message}\n`)
+})
+
 const cdpLogPipeline = createPipeline({
   serviceName: config.get('serviceName'),
   serviceVersion: config.get('serviceVersion')
