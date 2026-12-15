@@ -43,10 +43,6 @@ export const ecsRequestFields = (method = 'GET') => ({
   http: { request: ecsHttpRequest(method) }
 })
 
-const FIELDS_THE_FORMATTER_WRITES_AND_THE_SERVICE_CANNOT_STOP = new Set([
-  'event.dataset'
-])
-
 const cdpLogPipeline = createPipeline({
   serviceName: config.get('serviceName'),
   serviceVersion: config.get('serviceVersion')
@@ -85,14 +81,16 @@ const repeatedTopLevelKeysOf = (text) => {
  *   when CDP keeps the line whole.
  */
 export const reasonsCdpWouldNotKeepTheLine = (text) => {
+  const fieldsTheFormatterWritesAndTheServiceCannotStop = new Set([
+    'event.dataset'
+  ])
   const { outcome, errors = [], report } = cdpLogPipeline(text)
   return [
     ...(outcome === 'indexed' ? [] : [`not indexed, ${outcome}`]),
     ...errors.map((error) => `rejected, ${error}`),
     ...(report?.dropped ?? [])
       .filter(
-        (path) =>
-          !FIELDS_THE_FORMATTER_WRITES_AND_THE_SERVICE_CANNOT_STOP.has(path)
+        (path) => !fieldsTheFormatterWritesAndTheServiceCannotStop.has(path)
       )
       .map((path) => `dropped ${path}`),
     ...repeatedTopLevelKeysOf(text).map((key) => `repeated key ${key}`)
