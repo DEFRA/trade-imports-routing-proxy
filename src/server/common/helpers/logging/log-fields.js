@@ -10,17 +10,11 @@ const nestedUnlessEmpty = (key, fields) => {
   return Object.keys(defined).length === 0 ? {} : { [key]: defined }
 }
 
-export const eventFields = ({ notificationReference, reason } = {}) =>
-  nestedUnlessEmpty('event', { reference: notificationReference, reason })
-
 export const tenantFields = ({ organisationId, ...values } = {}) =>
   nestedUnlessEmpty('tenant', {
     id: organisationId,
     message: namedValuesText(values)
   })
-
-export const userFields = ({ userId } = {}) =>
-  nestedUnlessEmpty('user', { id: userId })
 
 export const responseStatusFields = (statusCode) =>
   Number.isInteger(statusCode)
