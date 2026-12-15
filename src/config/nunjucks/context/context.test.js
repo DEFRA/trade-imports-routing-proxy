@@ -1,8 +1,11 @@
 import { vi } from 'vitest'
 
+import {
+  ECS_PLATFORM_FIELDS,
+  recordLogsWrittenTo
+} from '#/test-helpers/ecs-log-lines.js'
+
 const mockReadFileSync = vi.fn()
-const mockLoggerError = vi.fn()
-const mockLoggerWarn = vi.fn()
 
 vi.mock('node:fs', async () => {
   const nodeFs = await import('node:fs')
@@ -12,9 +15,6 @@ vi.mock('node:fs', async () => {
     readFileSync: () => mockReadFileSync()
   }
 })
-vi.mock('../../../server/common/helpers/logging/logger.js', () => ({
-  createLogger: () => ({ error: mockLoggerError, warn: mockLoggerWarn })
-}))
 vi.mock(import('#/config/config.js'), async (importOriginal) => {
   const originalModule = await importOriginal()
   return {
@@ -30,7 +30,6 @@ vi.mock(import('#/config/config.js'), async (importOriginal) => {
 describe('context and cache', () => {
   beforeEach(() => {
     mockReadFileSync.mockReset()
-    mockLoggerError.mockReset()
     vi.resetModules()
   })
 
@@ -95,10 +94,22 @@ describe('context and cache', () => {
     })
 
     describe('When Vite manifest file read fails', () => {
+      const lines = []
       let contextImport
+      let recording
 
       beforeAll(async () => {
         contextImport = await import('./context.js')
+        const { createLogger } =
+          await import('#/server/common/helpers/logging/logger.js')
+        const { logDestination } =
+          await import('#/server/plugins/logger-options.js')
+        createLogger().level = 'info'
+        recording = recordLogsWrittenTo(logDestination, lines)
+      })
+
+      afterAll(() => {
+        recording.mockRestore()
       })
 
       beforeEach(() => {
@@ -108,13 +119,19 @@ describe('context and cache', () => {
       })
 
       test('Should log that the Vite Manifest file is not available', () => {
-        expect(mockLoggerError).toHaveBeenCalledWith(
-          expect.objectContaining({
-            err: expect.any(Error),
+        expect(lines).toEqual([
+          {
+            ...ECS_PLATFORM_FIELDS,
+            'log.level': 'error',
+            message: 'Vite manifest not found',
+            error: {
+              type: 'SyntaxError',
+              message: expect.any(String),
+              stack_trace: expect.stringMatching(/^SyntaxError: /)
+            },
             tenant: { message: 'manifestName manifest.json' }
-          }),
-          'Vite manifest not found'
-        )
+          }
+        ])
       })
     })
   })
