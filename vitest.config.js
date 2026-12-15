@@ -6,7 +6,6 @@ export default defineConfig({
     environment: 'node',
     clearMocks: true,
     env: {
-      LOG_ENABLED: 'true',
       LOG_FORMAT: 'ecs'
     },
     coverage: {
