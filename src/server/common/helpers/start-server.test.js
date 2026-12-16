@@ -3,6 +3,7 @@ import { vi } from 'vitest'
 import hapi from '@hapi/hapi'
 import { statusCodes } from '../constants/status-codes.js'
 import { config } from '#/config/config.js'
+import { ecsLine, recordEcsLogLines } from '#/test-helpers/ecs-log-lines.js'
 
 describe('#startServer', () => {
   const originalPort = config.get('port')
@@ -45,6 +46,26 @@ describe('#startServer', () => {
 
       expect(result).toEqual({ message: 'success' })
       expect(statusCode).toBe(statusCodes.ok)
+    })
+  })
+
+  describe('When the start is logged', () => {
+    const ecsLog = recordEcsLogLines()
+
+    test('Should log one start line with the port it listens on in tenant.message', async () => {
+      const server = await startServerImport.startServer()
+      await server.stop({ timeout: 0 })
+
+      expect(ecsLog.linesWithMessage('Server started successfully')).toEqual([
+        ecsLine({
+          level: 'info',
+          message: 'Server started successfully',
+          fields: { tenant: { message: 'port 3097' } }
+        })
+      ])
+      expect(
+        ecsLog.linesWithMessage('Frontend is available on localhost')
+      ).toEqual([])
     })
   })
 
