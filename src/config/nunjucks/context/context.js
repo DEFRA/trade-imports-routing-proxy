@@ -30,7 +30,7 @@ export function context(request) {
           err: error,
           ...tenantFields({ manifestName: path.basename(manifestPath) })
         },
-        'Vite manifest not found'
+        'Vite manifest could not be read'
       )
     }
   }

@@ -112,7 +112,7 @@ describe('context and cache', () => {
           {
             ...ECS_PLATFORM_FIELDS,
             'log.level': 'error',
-            message: 'Vite manifest not found',
+            message: 'Vite manifest could not be read',
             error: {
               type: 'SyntaxError',
               message: expect.any(String),
