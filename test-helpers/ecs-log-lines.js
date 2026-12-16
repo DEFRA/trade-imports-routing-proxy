@@ -9,11 +9,7 @@ import {
   loggerOptions
 } from '#/server/plugins/logger-options.js'
 
-/**
- * Matches the fields the ECS format writes on every line, whatever the code
- * logs: spread it into an expected line to compare the rest exactly.
- */
-export const ECS_PLATFORM_FIELDS = {
+const ECS_PLATFORM_FIELDS = {
   '@timestamp': expect.any(String),
   'ecs.version': expect.any(String),
   'event.dataset': expect.any(String),

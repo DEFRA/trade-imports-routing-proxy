@@ -4,8 +4,8 @@ import { catchAll } from './errors.js'
 import { createServer } from '../../server.js'
 import { statusCodes } from '../constants/status-codes.js'
 import {
-  ECS_PLATFORM_FIELDS,
   ecsError,
+  ecsLine,
   recordingLogger
 } from '#/test-helpers/ecs-log-lines.js'
 
@@ -126,13 +126,14 @@ describe('#catchAll', () => {
     catchAll(request, mockToolkit)
 
     expect(request.logger.entries).toEqual([
-      {
-        ...ECS_PLATFORM_FIELDS,
-        'log.level': 'error',
+      ecsLine({
+        level: 'error',
         message: 'Request failed',
-        http: { response: { status_code: statusCodes.internalServerError } },
-        error: ecsError(request.response)
-      }
+        fields: {
+          http: { response: { status_code: statusCodes.internalServerError } },
+          error: ecsError(request.response)
+        }
+      })
     ])
     expect(mockToolkitView).toHaveBeenCalledWith(errorPage, {
       pageTitle: 'Something went wrong',

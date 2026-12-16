@@ -1,9 +1,6 @@
 import { vi } from 'vitest'
 
-import {
-  ECS_PLATFORM_FIELDS,
-  recordEcsLogLines
-} from '#/test-helpers/ecs-log-lines.js'
+import { ecsLine, recordEcsLogLines } from '#/test-helpers/ecs-log-lines.js'
 
 const mockReadFileSync = vi.fn()
 
@@ -109,17 +106,18 @@ describe('context and cache', () => {
 
       test('Should log that the Vite Manifest file is not available', () => {
         expect(ecsLog.lines()).toEqual([
-          {
-            ...ECS_PLATFORM_FIELDS,
-            'log.level': 'error',
+          ecsLine({
+            level: 'error',
             message: 'Vite manifest could not be read',
-            error: {
-              type: 'SyntaxError',
-              message: expect.any(String),
-              stack_trace: expect.stringMatching(/^SyntaxError: /)
-            },
-            tenant: { message: 'manifestName manifest.json' }
-          }
+            fields: {
+              error: {
+                type: 'SyntaxError',
+                message: expect.any(String),
+                stack_trace: expect.stringMatching(/^SyntaxError: /)
+              },
+              tenant: { message: 'manifestName manifest.json' }
+            }
+          })
         ])
       })
     })
