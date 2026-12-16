@@ -36,6 +36,11 @@ const PAGE_SHOWN = 'Page shown'
 const PAGE_FAILED = 'Page failed'
 const INFO = 'info'
 
+const pageShownHandler = (request) => {
+  request.logger.info(PAGE_SHOWN)
+  return 'ok'
+}
+
 describe('#requestLogger lines', () => {
   const ecsLog = recordEcsLogLines()
   let server
@@ -47,34 +52,22 @@ describe('#requestLogger lines', () => {
       {
         method: 'GET',
         path: '/notifications/{reference}',
-        handler: (request) => {
-          request.logger.info(PAGE_SHOWN)
-          return 'ok'
-        }
+        handler: pageShownHandler
       },
       {
         method: 'POST',
         path: '/notifications/{reference}',
-        handler: (request) => {
-          request.logger.info(PAGE_SHOWN)
-          return 'ok'
-        }
+        handler: pageShownHandler
       },
       {
         method: 'GET',
         path: '/health',
-        handler: (request) => {
-          request.logger.info(PAGE_SHOWN)
-          return 'ok'
-        }
+        handler: pageShownHandler
       },
       {
         method: 'GET',
         path: '/public/app.css',
-        handler: (request) => {
-          request.logger.info(PAGE_SHOWN)
-          return 'ok'
-        }
+        handler: pageShownHandler
       },
       {
         method: 'GET',
