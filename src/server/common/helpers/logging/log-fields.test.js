@@ -31,12 +31,14 @@ describe('#tenantFields', () => {
     })
   })
 
-  test.each([[{}], [{ organisationId: null, uploadId: null }], [undefined]])(
-    'Should write no tenant for %o',
-    (values) => {
-      expect(tenantFields(values)).toEqual({})
-    }
-  )
+  test.each([
+    [{}],
+    [{ organisationId: null, uploadId: null }],
+    [{ organisationId: '' }],
+    [undefined]
+  ])('Should write no tenant for %o', (values) => {
+    expect(tenantFields(values)).toEqual({})
+  })
 })
 
 describe('#responseStatusFields', () => {

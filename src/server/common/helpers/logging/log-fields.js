@@ -2,7 +2,7 @@ import { namedValuesText } from './named-values-text.js'
 
 const definedOnly = (fields) =>
   Object.fromEntries(
-    Object.entries(fields).filter(([, value]) => value != null)
+    Object.entries(fields).filter(([, value]) => value != null && value !== '')
   )
 
 const nestedUnlessEmpty = (key, fields) => {
