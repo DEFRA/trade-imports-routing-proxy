@@ -131,7 +131,7 @@ describe('#catchAll', () => {
         'log.level': 'error',
         message: 'Request failed',
         http: { response: { status_code: statusCodes.internalServerError } },
-        error: ecsError('Mock error')
+        error: ecsError(request.response)
       }
     ])
     expect(mockToolkitView).toHaveBeenCalledWith(errorPage, {

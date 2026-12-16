@@ -148,7 +148,7 @@ describe('#requestLogger lines', () => {
         message: requestFailed,
         url: { path: '/broken' },
         ...ecsRequestFields(),
-        error: ecsError(PAGE_FAILED)
+        error: ecsError(new Error(PAGE_FAILED))
       }
     ])
     expect(ecsLog.lines().at(-1).http.response).toEqual({ status_code: 500 })
