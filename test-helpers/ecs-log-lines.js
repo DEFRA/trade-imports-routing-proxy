@@ -171,6 +171,14 @@ export const recordingLogger = ({ onLine = () => {} } = {}) => {
   return Object.assign(logger, { entries })
 }
 
+/** The whole ECS line for `message` at `level`, with `fields` as written. */
+export const ecsLine = ({ level, message, fields = {} }) => ({
+  ...ECS_PLATFORM_FIELDS,
+  'log.level': level,
+  message,
+  ...fields
+})
+
 /**
  * Keeps, parsed, every line the module logger and its child loggers write at
  * the configured log level during each test of the enclosing `describe`, in
