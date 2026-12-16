@@ -29,7 +29,7 @@ export function catchAll(request, h) {
   if (statusCode >= statusCodes.internalServerError) {
     request.logger.error(
       {
-        err: response.data?.cause ?? response,
+        err: response,
         ...responseStatusFields(statusCode)
       },
       'Request failed'
