@@ -114,14 +114,7 @@ const expectCdpKeepsLine = (text) => {
     .toEqual([])
 }
 
-/**
- * A stream that keeps each line written to it, parsed, in `lines`, and fails
- * the running test for a line CDP's log pipeline would not keep whole.
- *
- * @param {object[]} lines - receives each parsed line, in the order written
- * @returns {{ write: (text: string) => void }} the stream
- */
-export const recordingStream = (lines) => ({
+const recordingStream = (lines) => ({
   write: (text) => {
     expectCdpKeepsLine(text)
     lines.push(JSON.parse(text))
@@ -130,12 +123,10 @@ export const recordingStream = (lines) => ({
 
 /**
  * Keeps, parsed in `lines`, every line written to `destination` in place of
- * writing it, until the returned spy is restored. Each line is checked as
- * `recordingStream` checks it.
+ * writing it, until the returned spy is restored. A line CDP's log pipeline
+ * would not keep whole fails the running test.
  *
- * @param {{ write: (text: string) => void }} destination - the output of a
- *   logger module, such as a `logDestination` a test imported itself after
- *   `vi.resetModules()`
+ * @param {{ write: (text: string) => void }} destination - the stream whose write is recorded
  * @param {object[]} lines - receives each parsed line, in the order written
  * @returns {import('vitest').MockInstance} the spy; `mockRestore()` puts the
  *   destination back
@@ -148,9 +139,7 @@ export const recordLogsWrittenTo = (destination, lines) =>
 /**
  * A logger with the service's own ECS options that keeps each line it writes,
  * at debug and above, parsed in `entries`, in the order written. A line CDP's
- * log pipeline does not index, one that loses a field in it other than
- * `event.dataset`, or one that repeats a top-level key, fails the running
- * test.
+ * log pipeline would not keep whole fails the running test.
  *
  * @param {object} [options]
  * @param {(line: object) => void} [options.onLine] - called with each parsed
@@ -184,9 +173,8 @@ export const ecsLine = ({ level, message, fields = {} }) => ({
  * Keeps, parsed, every line the module logger and its child loggers write at
  * the configured log level during each test of the enclosing `describe`, in
  * place of the logger's output. Needs `LOG_FORMAT` `ecs`. Puts back the logger's
- * level and output afterwards. A line CDP's log pipeline does not index, one
- * that loses a field in it other than `event.dataset`, or one that repeats a
- * top-level key, fails the running test.
+ * level and output afterwards. A line CDP's log pipeline would not keep whole
+ * fails the running test.
  *
  * @param {object} [options]
  * @param {boolean} [options.resetModules] - reset the module registry before
