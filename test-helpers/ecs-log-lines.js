@@ -1,6 +1,6 @@
 import { createPipeline } from '@defra/cdp-log-pipeline'
 import { pino } from 'pino'
-import { afterEach, beforeEach, expect, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, vi } from 'vitest'
 
 import { config } from '#/config/config.js'
 import { createLogger } from '#/server/common/helpers/logging/logger.js'
@@ -188,6 +188,9 @@ export const ecsLine = ({ level, message, fields = {} }) => ({
  * that loses a field in it other than `event.dataset`, or one that repeats a
  * top-level key, fails the running test.
  *
+ * @param {object} [options]
+ * @param {boolean} [options.resetModules] - reset the module registry before
+ *   the first test and record the logger modules imported after it
  * @returns {{
  *   lines: () => object[],
  *   linesWithMessage: (message: string) => object[],
@@ -195,17 +198,29 @@ export const ecsLine = ({ level, message, fields = {} }) => ({
  * }} readers of the parsed lines, each in the order written: every line; those
  *   with the given message; and every line as its `{ level, message }`
  */
-export const recordEcsLogLines = () => {
-  const logger = createLogger()
+export const recordEcsLogLines = ({ resetModules = false } = {}) => {
+  let logger = createLogger()
+  let destination = logDestination
   const lines = []
   let levelBefore
   let recording
+
+  if (resetModules) {
+    beforeAll(async () => {
+      vi.resetModules()
+      logger = (
+        await import('#/server/common/helpers/logging/logger.js')
+      ).createLogger()
+      destination = (await import('#/server/plugins/logger-options.js'))
+        .logDestination
+    })
+  }
 
   beforeEach(() => {
     lines.length = 0
     levelBefore = logger.level
     logger.level = config.get('log.level')
-    recording = recordLogsWrittenTo(logDestination, lines)
+    recording = recordLogsWrittenTo(destination, lines)
   })
 
   afterEach(() => {
