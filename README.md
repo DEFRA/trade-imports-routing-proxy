@@ -5,13 +5,15 @@
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=DEFRA_trade-imports-routing-proxy&metric=coverage)](https://sonarcloud.io/summary/new_code?id=DEFRA_trade-imports-routing-proxy)
 
 The public entry point for the Import Notification Service (INS). It will serve the public INS URLs and forward each
-request to the INS service the path addresses. For now it serves the template's pages and `/health`. It signs no one in
-and holds no session.
+request to the INS service the path addresses. For now it forwards `/auth/next` and every path under it to the INS front
+door, and `/administration/next` and every path under it to INS administration, and serves the template's pages and
+`/health`. It signs no one in and holds no session.
 
 Built from the Core Delivery Platform Node.js Frontend Template.
 
 - [Requirements](#requirements)
   - [Node.js](#nodejs)
+- [Forwarding](#forwarding)
 - [Local Development](#local-development)
   - [Setup](#setup)
   - [Development](#development)
@@ -41,6 +43,23 @@ To use the correct version of Node.js for this application, via nvm:
 cd trade-imports-routing-proxy
 nvm use
 ```
+
+## Forwarding
+
+Each forwarded path has its own setting, through [`@hapi/h2o2`](https://hapi.dev/module/h2o2/). With the setting unset,
+that path is not forwarded and answers 404. The forwarded paths live in `src/server/routes/forwarding/index.js`.
+
+| Path and every path under it | Setting                                         | Forwarded as                                                          |
+| ---------------------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
+| `/auth/next`                 | `TRADE_IMPORTS_INS_FRONTEND_INTERNAL_URL`       | The same path                                                         |
+| `/administration/next`       | `TRADE_IMPORTS_INS_ADMINISTRATION_INTERNAL_URL` | Without `/administration`, with `X-Forwarded-Prefix: /administration` |
+
+- The request's method, query, body and cookies go through unchanged, including cookies whose names this service
+  also uses, such as `crumb`. `X-Forwarded-For`, `-Port`, `-Proto` and `-Host` are added.
+- The response's status, headers and `Set-Cookie` come back unchanged. This service adds no content security policy and
+  sets no `crumb` cookie on them, and does not check a crumb on a forwarded POST: the service it forwards to does its
+  own.
+- When the service a path is forwarded to does not answer, the request gets this service's 502 error page.
 
 ## Proxy
 
