@@ -5,7 +5,9 @@ import { createServer } from '../../server.js'
 import { statusCodes } from '../constants/status-codes.js'
 import {
   ecsError,
+  ecsHttpRequest,
   ecsLine,
+  recordEcsLogLines,
   recordingLogger
 } from '#/test-helpers/ecs-log-lines.js'
 
@@ -31,6 +33,52 @@ describe('#errors', () => {
       expect.stringContaining('Page not found | trade-imports-routing-proxy')
     )
     expect(statusCode).toBe(statusCodes.notFound)
+  })
+})
+
+describe('#catchAll on a running server', () => {
+  const ecsLog = recordEcsLogLines()
+  const failure = new Error('Mock error')
+  let server
+
+  beforeAll(async () => {
+    server = await createServer()
+    server.route({
+      method: 'GET',
+      path: '/fails',
+      handler: () => {
+        throw failure
+      }
+    })
+    await server.initialize()
+  })
+
+  afterAll(async () => {
+    await server.stop({ timeout: 0 })
+  })
+
+  test('Should log one whole error line, with the trace id, the request fields, the status and the error, for a request failing with an internal server error', async () => {
+    await server.inject({
+      method: 'GET',
+      url: '/fails',
+      headers: { 'x-cdp-request-id': 'trace-1' }
+    })
+
+    expect(ecsLog.linesWithMessage('Request failed')).toEqual([
+      ecsLine({
+        level: 'error',
+        message: 'Request failed',
+        fields: {
+          trace: { id: 'trace-1' },
+          url: { path: '/fails' },
+          http: {
+            request: ecsHttpRequest(),
+            response: { status_code: statusCodes.internalServerError }
+          },
+          error: ecsError(failure)
+        }
+      })
+    ])
   })
 })
 
