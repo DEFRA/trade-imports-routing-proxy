@@ -3,6 +3,7 @@ import hapi from '@hapi/hapi'
 import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { ecsLine, recordCdpCheckedLines } from '#/test-helpers/ecs-log-lines.js'
 import { isForwardedPath } from './index.js'
 
 const upstreamCsp = "default-src 'self'; form-action 'self'"
@@ -314,6 +315,46 @@ describe('#forwarding', () => {
       expect(statusCodesAnswered).toEqual([
         statusCodes.notFound,
         statusCodes.notFound
+      ])
+    })
+  })
+
+  describe('when the forwarding is logged', () => {
+    const ecsLog = recordCdpCheckedLines()
+
+    test('Should log each upstream forwarded with its URL in url.full, and each not forwarded, with the upstream and path in tenant.message', async () => {
+      const proxy = await startProxyForwardingTo({
+        insFrontendUrl: 'http://ins-frontend:3000/'
+      })
+      await proxy.stop({ timeout: 0 })
+
+      expect([
+        ...ecsLog.linesWithMessage('Forwarding path to upstream'),
+        ...ecsLog.linesWithMessage(
+          'Upstream internal URL not set, path not forwarded'
+        )
+      ]).toEqual([
+        ecsLine({
+          level: 'info',
+          message: 'Forwarding path to upstream',
+          fields: {
+            tenant: {
+              message:
+                'upstream Trade Imports INS Frontend, forwardedPath /auth/next'
+            },
+            url: { full: 'http://ins-frontend:3000' }
+          }
+        }),
+        ecsLine({
+          level: 'info',
+          message: 'Upstream internal URL not set, path not forwarded',
+          fields: {
+            tenant: {
+              message:
+                'upstream Trade Imports INS Administration, forwardedPath /administration/next'
+            }
+          }
+        })
       ])
     })
   })
