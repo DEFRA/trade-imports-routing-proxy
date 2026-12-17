@@ -3,7 +3,7 @@ import { vi } from 'vitest'
 import hapi from '@hapi/hapi'
 import { statusCodes } from '../constants/status-codes.js'
 import { config } from '#/config/config.js'
-import { ecsLine, recordEcsLogLines } from '#/test-helpers/ecs-log-lines.js'
+import { ecsLine, recordCdpCheckedLines } from '#/test-helpers/ecs-log-lines.js'
 
 const SERVER_STARTED_MESSAGE = 'Server started successfully'
 const SERVER_STOPPED_MESSAGE = 'Server stopped'
@@ -53,7 +53,7 @@ describe('#startServer', () => {
   })
 
   describe('When the start is logged', () => {
-    const ecsLog = recordEcsLogLines()
+    const ecsLog = recordCdpCheckedLines()
 
     test('Should log one start line with the port it listens on in tenant.message', async () => {
       const server = await startServerImport.startServer()
@@ -76,7 +76,7 @@ describe('#startServer', () => {
   })
 
   describe('When the server stops', () => {
-    const ecsLog = recordEcsLogLines()
+    const ecsLog = recordCdpCheckedLines()
 
     test('writes one whole schema-clean line saying so', async () => {
       const server = await startServerImport.startServer()

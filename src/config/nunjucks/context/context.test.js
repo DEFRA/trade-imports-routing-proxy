@@ -1,6 +1,6 @@
 import { vi } from 'vitest'
 
-import { ecsLine, recordEcsLogLines } from '#/test-helpers/ecs-log-lines.js'
+import { ecsLine, recordCdpCheckedLines } from '#/test-helpers/ecs-log-lines.js'
 
 const mockReadFileSync = vi.fn()
 
@@ -90,7 +90,7 @@ describe('context and cache', () => {
     })
 
     describe('When Vite manifest file read fails', () => {
-      const ecsLog = recordEcsLogLines({ resetModules: true })
+      const ecsLog = recordCdpCheckedLines({ resetModules: 'beforeAll' })
       let contextImport
 
       beforeAll(async () => {

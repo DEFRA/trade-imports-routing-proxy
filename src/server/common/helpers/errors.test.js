@@ -7,8 +7,8 @@ import {
   ecsError,
   ecsHttpRequest,
   ecsLine,
-  recordEcsLogLines,
-  recordingLogger
+  recordCdpCheckedLines,
+  cdpCheckedRecordingLogger
 } from '#/test-helpers/ecs-log-lines.js'
 
 describe('#errors', () => {
@@ -37,7 +37,7 @@ describe('#errors', () => {
 })
 
 describe('#catchAll on a running server', () => {
-  const ecsLog = recordEcsLogLines()
+  const ecsLog = recordCdpCheckedLines()
   const failure = new Error('Mock error')
   let server
 
@@ -89,7 +89,7 @@ describe('#catchAll', () => {
       isBoom: true,
       output: { statusCode }
     }),
-    logger: recordingLogger()
+    logger: cdpCheckedRecordingLogger()
   })
   const mockToolkitView = vi.fn()
   const mockToolkitCode = vi.fn()
