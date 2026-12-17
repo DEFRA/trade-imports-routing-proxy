@@ -43,6 +43,14 @@ describe('createLogger', () => {
     })
   })
 
+  test('Should write a numeric err code as the ECS error code string', () => {
+    const err = Object.assign(new Error('upstream refused'), { code: 503 })
+
+    createLogger().warn({ err }, 'Save refused')
+
+    expect(ecsLog.lines()[0].error.code).toBe('503')
+  })
+
   const errorWithCause = () =>
     new Error('Save refused', {
       cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })

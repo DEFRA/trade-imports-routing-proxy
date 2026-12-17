@@ -27,7 +27,7 @@ const errorFieldsOf = (err, ecsError) => {
   return {
     ...ecsError,
     stack_trace: stdSerializers.err(err).stack,
-    ...(code === undefined ? {} : { code })
+    ...(code === undefined ? {} : { code: String(code) })
   }
 }
 
