@@ -28,7 +28,7 @@ export function context(request) {
       logger.error(
         {
           err: error,
-          ...tenantFields({ manifestName: path.basename(manifestPath) })
+          ...tenantFields({ manifestPath })
         },
         'Vite manifest could not be read'
       )

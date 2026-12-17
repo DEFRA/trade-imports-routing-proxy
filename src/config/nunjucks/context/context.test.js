@@ -115,7 +115,11 @@ describe('context and cache', () => {
                 message: expect.any(String),
                 stack_trace: expect.stringMatching(/^SyntaxError: /)
               },
-              tenant: { message: 'manifestName manifest.json' }
+              tenant: {
+                message: expect.stringMatching(
+                  /^manifestPath \/.+\/\.public\/\.vite\/manifest\.json$/
+                )
+              }
             }
           })
         ])
