@@ -89,7 +89,7 @@ describe('#startServer', () => {
   })
 
   describe('When server start fails', () => {
-    test('Should log failed startup message', async () => {
+    test('Should reject with the error the server build failed with', async () => {
       createServerSpy.mockRejectedValue(new Error('Server failed to start'))
 
       await expect(startServerImport.startServer()).rejects.toThrow(
