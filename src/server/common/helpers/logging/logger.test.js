@@ -51,6 +51,21 @@ describe('createLogger', () => {
     expect(ecsLog.lines()[0].error.code).toBe('503')
   })
 
+  test.each([[null], ['']])(
+    'Should write an err whose code is %o as the ECS error with no code',
+    (code) => {
+      const err = Object.assign(new Error('upstream refused'), { code })
+
+      createLogger().warn({ err }, 'Save refused')
+
+      expect(ecsLog.lines()[0].error).toEqual({
+        type: 'Error',
+        message: 'upstream refused',
+        stack_trace: expect.stringMatching(/^Error: upstream refused\n/)
+      })
+    }
+  )
+
   const errorWithCause = () =>
     new Error('Save refused', {
       cause: Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' })

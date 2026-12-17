@@ -1,13 +1,13 @@
-import { namedValuesText } from './named-values-text.js'
+import { hasLogValue, namedValuesText } from './named-values-text.js'
 
-const definedOnly = (fields) =>
+const fieldsWithLogValues = (fields) =>
   Object.fromEntries(
-    Object.entries(fields).filter(([, value]) => value != null && value !== '')
+    Object.entries(fields).filter(([, value]) => hasLogValue(value))
   )
 
 const nestedUnlessEmpty = (key, fields) => {
-  const defined = definedOnly(fields)
-  return Object.keys(defined).length === 0 ? {} : { [key]: defined }
+  const withValues = fieldsWithLogValues(fields)
+  return Object.keys(withValues).length === 0 ? {} : { [key]: withValues }
 }
 
 export const tenantFields = ({ organisationId, ...values } = {}) =>

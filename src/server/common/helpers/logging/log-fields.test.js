@@ -34,7 +34,7 @@ describe('#tenantFields', () => {
   test.each([
     [{}],
     [{ organisationId: null, uploadId: null }],
-    [{ organisationId: '' }],
+    [{ organisationId: '', uploadIds: [] }],
     [undefined]
   ])('Should write no tenant for %o', (values) => {
     expect(tenantFields(values)).toEqual({})
