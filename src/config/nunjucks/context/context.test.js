@@ -108,7 +108,8 @@ describe('context and cache', () => {
         expect(ecsLog.lines()).toEqual([
           ecsLine({
             level: 'error',
-            message: 'Vite manifest could not be read',
+            message:
+              'Asset manifest could not be read, falling back to unhashed asset paths',
             fields: {
               error: {
                 type: 'SyntaxError',

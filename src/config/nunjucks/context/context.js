@@ -30,7 +30,7 @@ export function context(request) {
           err: error,
           ...tenantFields({ manifestPath })
         },
-        'Vite manifest could not be read'
+        'Asset manifest could not be read, falling back to unhashed asset paths'
       )
     }
   }
