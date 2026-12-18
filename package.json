@@ -6,7 +6,7 @@
   "main": "src/index.js",
   "type": "module",
   "engines": {
-    "node": ">=26.13.1"
+    "node": ">=26.15.1"
   },
   "scripts": {
     "build:frontend": "vite build",
@@ -50,7 +50,7 @@
     "blankie": "5.0.0",
     "convict": "6.2.5",
     "convict-format-with-validator": "6.2.0",
-    "cssnano": "10.0.2",
+    "cssnano": "10.1.1",
     "cssnano-preset-default": "9.8.0",
     "date-fns": "4.4.0",
     "govuk-frontend": "6.6.0",
