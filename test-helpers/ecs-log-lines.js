@@ -8,6 +8,7 @@ import {
   logDestination,
   loggerOptions
 } from '#/server/plugins/logger-options.js'
+import { hasLogValue } from '#/server/common/helpers/logging/named-values-text.js'
 
 const ECS_PLATFORM_FIELDS = {
   '@timestamp': expect.any(String),
@@ -43,7 +44,7 @@ export const ecsRequestFields = (method = 'GET') => ({
 export const ecsError = (err) => ({
   type: err.name,
   message: err.message,
-  ...(err.code === undefined ? {} : { code: String(err.code) }),
+  ...(hasLogValue(err.code) ? { code: String(err.code) } : {}),
   stack_trace: expect.stringMatching(new RegExp(`^${err.name}: `))
 })
 
