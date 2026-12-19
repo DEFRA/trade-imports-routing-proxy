@@ -6,8 +6,6 @@ import { createLogger } from '#/server/common/helpers/logging/logger.js'
 await startServer()
 
 process.on('unhandledRejection', (error) => {
-  const logger = createLogger()
-  logger.info('Unhandled rejection')
-  logger.error(error)
+  createLogger().error({ err: error }, 'Unhandled rejection')
   process.exitCode = 1
 })
