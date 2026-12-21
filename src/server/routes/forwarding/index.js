@@ -2,6 +2,7 @@ import H2o2 from '@hapi/h2o2'
 
 import { config } from '#/config/config.js'
 import { createLogger } from '#/server/common/helpers/logging/logger.js'
+import { tenantFields } from '#/server/common/helpers/logging/log-fields.js'
 
 const logger = createLogger()
 
@@ -58,16 +59,22 @@ export const forwarding = {
         const internalUrl = config
           .get(upstream.internalUrlSetting)
           ?.replace(/\/$/, '')
+        const upstreamFields = tenantFields({
+          upstream: upstream.name,
+          forwardedPath: upstream.forwardedPath
+        })
         if (!internalUrl) {
           logger.info(
-            `No ${upstream.name} internal URL set, ${upstream.forwardedPath} not forwarded`
+            upstreamFields,
+            'Upstream internal URL not set, path not forwarded'
           )
           continue
         }
 
         server.route(forwardingRoutes(upstream, internalUrl))
         logger.info(
-          `Forwarding ${upstream.forwardedPath} to the ${upstream.name} at ${internalUrl}`
+          { ...upstreamFields, url: { full: internalUrl } },
+          'Forwarding path to upstream'
         )
       }
     }

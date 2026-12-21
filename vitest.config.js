@@ -5,6 +5,9 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     clearMocks: true,
+    env: {
+      LOG_FORMAT: 'ecs'
+    },
     coverage: {
       provider: 'v8',
       reportsDirectory: './coverage',

@@ -1,13 +1,16 @@
 import { createServer } from '../../server.js'
-import { config } from '#/config/config.js'
+import { tenantFields } from './logging/log-fields.js'
 
 async function startServer() {
   const server = await createServer()
+  server.ext('onPostStop', (stoppedServer) => {
+    stoppedServer.logger.info('Server stopped')
+  })
   await server.start()
 
-  server.logger.info('Server started successfully')
   server.logger.info(
-    `Access your frontend on http://localhost:${config.get('port')}`
+    tenantFields({ port: server.info.port }),
+    'Server started successfully'
   )
 
   return server

@@ -1,8 +1,8 @@
 import { vi } from 'vitest'
 
+import { ecsLine, recordCdpCheckedLines } from '#/test-helpers/ecs-log-lines.js'
+
 const mockReadFileSync = vi.fn()
-const mockLoggerError = vi.fn()
-const mockLoggerWarn = vi.fn()
 
 vi.mock('node:fs', async () => {
   const nodeFs = await import('node:fs')
@@ -12,9 +12,6 @@ vi.mock('node:fs', async () => {
     readFileSync: () => mockReadFileSync()
   }
 })
-vi.mock('../../../server/common/helpers/logging/logger.js', () => ({
-  createLogger: () => ({ error: mockLoggerError, warn: mockLoggerWarn })
-}))
 vi.mock(import('#/config/config.js'), async (importOriginal) => {
   const originalModule = await importOriginal()
   return {
@@ -30,7 +27,6 @@ vi.mock(import('#/config/config.js'), async (importOriginal) => {
 describe('context and cache', () => {
   beforeEach(() => {
     mockReadFileSync.mockReset()
-    mockLoggerError.mockReset()
     vi.resetModules()
   })
 
@@ -46,7 +42,6 @@ describe('context and cache', () => {
       })
 
       beforeEach(() => {
-        // Return JSON string
         mockReadFileSync.mockReturnValue(`{
         "application.js": "javascripts/application.js",
         "stylesheets/application.scss": "stylesheets/application.css"
@@ -95,6 +90,7 @@ describe('context and cache', () => {
     })
 
     describe('When Vite manifest file read fails', () => {
+      const ecsLog = recordCdpCheckedLines({ resetModules: 'beforeAll' })
       let contextImport
 
       beforeAll(async () => {
@@ -108,9 +104,25 @@ describe('context and cache', () => {
       })
 
       test('Should log that the Vite Manifest file is not available', () => {
-        expect(mockLoggerError).toHaveBeenCalledWith(
-          'Vite manifest.json not found'
-        )
+        expect(ecsLog.lines()).toEqual([
+          ecsLine({
+            level: 'error',
+            message:
+              'Asset manifest could not be read, falling back to unhashed asset paths',
+            fields: {
+              error: {
+                type: 'SyntaxError',
+                message: expect.any(String),
+                stack_trace: expect.stringMatching(/^SyntaxError: /)
+              },
+              tenant: {
+                message: expect.stringMatching(
+                  /^manifestPath \/.+\/\.public\/\.vite\/manifest\.json$/
+                )
+              }
+            }
+          })
+        ])
       })
     })
   })
@@ -127,7 +139,6 @@ describe('context and cache', () => {
       })
 
       beforeEach(() => {
-        // Return JSON string
         mockReadFileSync.mockReturnValue(`{
         "application.js": "javascripts/application.js",
         "stylesheets/application.scss": "stylesheets/application.css"
