@@ -16,6 +16,20 @@
         "notes": "parse5 denial of service through incorrect low-surrogate pairing; no fix the repo can take. Fix blocked upstream: cheerio pins parse5 ^7.3.0. Owner: Sam Farrington",
         "expiry": "2026-12-28"
       }
+    },
+    {
+      "GHSA-42h4-gpjh-8xhf": {
+        "active": true,
+        "notes": "domutils excessive CPU in removeSubsets(); no fix the repo can take. Fix blocked upstream: cheerio pins domutils ^3.2.2. Owner: Sam Farrington",
+        "expiry": "2026-12-29"
+      }
+    },
+    {
+      "GHSA-67qx-9g9r-35qr": {
+        "active": true,
+        "notes": "domutils nested feed items multiply media objects in getFeed(); no fix the repo can take. Fix blocked upstream: cheerio pins domutils ^3.2.2. Owner: Sam Farrington",
+        "expiry": "2026-12-29"
+      }
     }
   ]
 }
