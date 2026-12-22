@@ -9,6 +9,13 @@
         "notes": "joi email({ multiple: true }) denial of service: hapi-pulse 4.0.0, its latest release, pins joi ~18.2.1 and blankie 5.0.0 pins @hapi/joi ^17.1.0, and no version either allows is fixed. Our own joi is on the fixed 18.3.2. Owner: Sam Farrington",
         "expiry": "2027-01-25"
       }
+    },
+    {
+      "GHSA-wp8c-jm64-5g84": {
+        "active": true,
+        "notes": "parse5 denial of service through incorrect low-surrogate pairing; no fix the repo can take. Fix blocked upstream: cheerio pins parse5 ^7.3.0. Owner: Sam Farrington",
+        "expiry": "2026-12-28"
+      }
     }
   ]
 }
