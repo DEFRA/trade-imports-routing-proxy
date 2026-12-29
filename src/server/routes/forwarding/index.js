@@ -44,7 +44,7 @@ const forwardingRoutes = ({ forwardedPath, strippedPrefix }, internalUrl) =>
     method: '*',
     path,
     options: {
-      plugins: { blankie: false },
+      plugins: { 'content-security-policy': false },
       payload: { output: 'stream', parse: false }
     },
     handler: forwardTo(internalUrl, strippedPrefix)
