@@ -1,9 +1,11 @@
+import { vi } from 'vitest'
 import hapi from '@hapi/hapi'
 
 import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { ecsLine, recordCdpCheckedLines } from '#/test-helpers/ecs-log-lines.js'
+import { listenAsRecordingProxy } from '#/test-helpers/recording-proxy.js'
 import { isForwardedPath } from './index.js'
 
 const upstreamCsp = "default-src 'self'; form-action 'self'"
@@ -292,6 +294,56 @@ describe('#forwarding', () => {
       })
 
       expect(statusCode).toBe(statusCodes.badGateway)
+    })
+  })
+
+  describe('with every proxy environment variable naming a proxy', () => {
+    const forwarding = {}
+
+    beforeAll(async () => {
+      const { proxy, proxyUrl, requestLines } = await listenAsRecordingProxy()
+      for (const name of [
+        'HTTP_PROXY',
+        'HTTPS_PROXY',
+        'http_proxy',
+        'https_proxy'
+      ]) {
+        vi.stubEnv(name, proxyUrl)
+      }
+      const { upstream, received } = await startUpstream()
+      Object.assign(forwarding, {
+        outboundProxy: proxy,
+        outboundProxyRequestLines: requestLines,
+        upstream,
+        received,
+        proxy: await startProxyForwardingTo({
+          insFrontendUrl: upstream.info.uri
+        })
+      })
+    })
+
+    afterAll(async () => {
+      vi.unstubAllEnvs()
+      await forwarding.proxy.stop({ timeout: 0 })
+      await forwarding.upstream.stop({ timeout: 0 })
+      await new Promise((resolve) => forwarding.outboundProxy.close(resolve))
+    })
+
+    test('Should forward straight to the internal URL, with nothing sent through the proxy', async () => {
+      const response = await forwarding.proxy.inject({
+        method: 'GET',
+        url: '/auth/next/sign-in'
+      })
+
+      expect({
+        statusCode: response.statusCode,
+        upstreamPaths: forwarding.received.map(({ path }) => path),
+        proxyRequestLines: forwarding.outboundProxyRequestLines
+      }).toEqual({
+        statusCode: statusCodes.redirectFound,
+        upstreamPaths: ['/auth/next/sign-in'],
+        proxyRequestLines: []
+      })
     })
   })
 
