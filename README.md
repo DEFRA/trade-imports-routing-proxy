@@ -63,15 +63,9 @@ that path is not forwarded and answers 404. The forwarded paths live in `src/ser
 
 ## Proxy
 
-We are using forward-proxy which is set up by default. Services are automatically configured with the proxy environment variables when deployed.
-
-Node.js 24 uses these variables to route outbound HTTP(S) requests through the proxy:
-
-NODE_USE_ENV_PROXY=1
-HTTPS_PROXY=...
-NO_PROXY=...
-
-No additional proxy configuration is required in the service.
+CDP sets `HTTP_PROXY` on every service, for calls out to the internet. This service makes no such calls: its only
+outbound requests forward a path to an INS service's internal URL, and `@hapi/h2o2` sends those straight there through
+Wreck's own agents, which read no proxy settings. So the service reads no proxy configuration.
 
 ## Local Development
 
