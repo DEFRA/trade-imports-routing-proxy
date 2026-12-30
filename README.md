@@ -186,6 +186,10 @@ The proxy refuses to start, logging one error line, `Server failed to start`, wi
 - a `location_upstream`, or the file name, is not a CDP service name
 - an `UPSTREAM_<SERVICE>_URL` is not an absolute `http` or `https` URL, or is missing in `local`
 
+An invalid setting, such as an `ENVIRONMENT` that is not a CDP environment or a negative `ROUTING_TRUSTED_HOPS`, also
+stops start-up with one `Server failed to start` line, whose `error.message` names the setting. Any other start-up
+failure, such as a port already in use, writes the same line with the error alone.
+
 ### Checking forwarded headers in an environment
 
 At `LOG_LEVEL=debug` the proxy writes one `Forwarding request` line for each request it forwards, before it forwards it. Its `tenant.message`

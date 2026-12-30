@@ -1,9 +1,8 @@
+import { tenantFields } from '#/server/common/helpers/logging/log-fields.js'
+
 /**
- * The routing config was refused, so the proxy must not start.
- *
- * `reason` is a fixed phrase naming the check that failed. `details` holds
- * where it failed, any of `environment`, `file`, `locationPath`, `line`, `key`,
- * `service` and `variable`. `cause`, when set, is the error the check caught.
+ * A refused routing config: `reason` names the check that failed, `details`
+ * says where, and `cause` is the error the check caught.
  */
 export class RoutingConfigError extends Error {
   /**
@@ -29,5 +28,13 @@ export class RoutingConfigError extends Error {
       { ...details, ...this.details },
       'cause' in this ? { cause: this.cause } : {}
     )
+  }
+
+  /**
+   * @returns {object} the log fields for this refusal: `reason` as
+   *   `event.reason`, and `details` in `tenant.message`
+   */
+  logFields() {
+    return { event: { reason: this.reason }, ...tenantFields(this.details) }
   }
 }
