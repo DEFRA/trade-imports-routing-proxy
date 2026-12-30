@@ -8,7 +8,7 @@ const consentToAnalyticsCookie = `trade-imports-routing-proxy_policy=${Buffer.fr
   JSON.stringify({ confirmed: true, essential: true, analytics: true })
 ).toString('base64')}`
 
-const expectedPolicy = ({ scriptNonce, styleNonce }) =>
+const expectedPolicy = (nonce) =>
   [
     "base-uri 'self'",
     "connect-src 'self' wss data: https://www.google.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com",
@@ -21,15 +21,13 @@ const expectedPolicy = ({ scriptNonce, styleNonce }) =>
     "manifest-src 'self'",
     "media-src 'self'",
     "object-src 'none'",
-    `script-src 'self' 'sha256-GUQ5ad8JK5KmEWmROf3LZd9ge94daqNvd8xy9YS1iDw=' https://*.googletagmanager.com https://*.google-analytics.com 'nonce-${scriptNonce}'`,
-    `style-src 'self' 'nonce-${styleNonce}'`,
+    `script-src 'self' 'sha256-GUQ5ad8JK5KmEWmROf3LZd9ge94daqNvd8xy9YS1iDw=' https://*.googletagmanager.com https://*.google-analytics.com 'nonce-${nonce}'`,
+    "style-src 'self'",
     "worker-src 'self'"
   ].join(';')
 
-const noncesIn = (policy) => ({
-  scriptNonce: policy.match(/script-src [^;]* 'nonce-([0-9a-f]{32})'/)?.[1],
-  styleNonce: policy.match(/style-src [^;]* 'nonce-([0-9a-f]{32})'/)?.[1]
-})
+const nonceIn = (policy) =>
+  policy.match(/script-src [^;]* 'nonce-([0-9a-f]{32})'/)?.[1]
 
 describe('#contentSecurityPolicy', () => {
   let server
@@ -59,49 +57,41 @@ describe('#contentSecurityPolicy', () => {
     vi.unstubAllEnvs()
   })
 
-  test('Should set the whole policy, with a script and a style nonce, on a rendered page, and give the page the script nonce', async () => {
+  test('Should set the whole policy, with a script nonce, on a rendered page, and give the page that nonce', async () => {
     const response = await server.inject({
       method: 'GET',
       url: '/',
       headers: { cookie: consentToAnalyticsCookie }
     })
     const policy = response.headers['content-security-policy']
-    const nonces = noncesIn(policy)
+    const nonce = nonceIn(policy)
     const $ = cheerio.load(response.payload)
 
     expect({
       policy,
       googleTagManagerScriptNonce: $('head script[nonce]').attr('nonce')
     }).toEqual({
-      policy: expectedPolicy(nonces),
-      googleTagManagerScriptNonce: nonces.scriptNonce
+      policy: expectedPolicy(nonce),
+      googleTagManagerScriptNonce: nonce
     })
   })
 
-  test('Should give each response its own script and style nonces', async () => {
+  test('Should give each response its own script nonce', async () => {
     const policies = await Promise.all(
       [1, 2].map(async () => {
         const response = await server.inject({ method: 'GET', url: HTML_PATH })
         return response.headers['content-security-policy']
       })
     )
-    const [first, second] = policies.map(noncesIn)
 
-    expect(
-      new Set([
-        first.scriptNonce,
-        first.styleNonce,
-        second.scriptNonce,
-        second.styleNonce
-      ]).size
-    ).toBe(4)
+    expect(new Set(policies.map(nonceIn)).size).toBe(2)
   })
 
   test('Should set the whole policy on a response with no content type yet', async () => {
     const response = await server.inject({ method: 'GET', url: '/health' })
     const policy = response.headers['content-security-policy']
 
-    expect(policy).toBe(expectedPolicy(noncesIn(policy)))
+    expect(policy).toBe(expectedPolicy(nonceIn(policy)))
   })
 
   test('Should set no policy on a response that is not HTML', async () => {

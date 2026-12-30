@@ -4,7 +4,7 @@ const pluginName = 'content-security-policy'
 
 const newNonce = () => randomBytes(16).toString('hex')
 
-const policyWith = ({ scriptNonce, styleNonce }) =>
+const policyWith = (nonce) =>
   [
     "base-uri 'self'",
     "connect-src 'self' wss data: https://www.google.com https://*.google-analytics.com https://*.analytics.google.com https://*.googletagmanager.com",
@@ -17,8 +17,8 @@ const policyWith = ({ scriptNonce, styleNonce }) =>
     "manifest-src 'self'",
     "media-src 'self'",
     "object-src 'none'",
-    `script-src 'self' 'sha256-GUQ5ad8JK5KmEWmROf3LZd9ge94daqNvd8xy9YS1iDw=' https://*.googletagmanager.com https://*.google-analytics.com 'nonce-${scriptNonce}'`,
-    `style-src 'self' 'nonce-${styleNonce}'`,
+    `script-src 'self' 'sha256-GUQ5ad8JK5KmEWmROf3LZd9ge94daqNvd8xy9YS1iDw=' https://*.googletagmanager.com https://*.google-analytics.com 'nonce-${nonce}'`,
+    "style-src 'self'",
     "worker-src 'self'"
   ].join(';')
 
@@ -34,25 +34,11 @@ const mayHoldHtml = (response) => {
   return !contentType || contentType === 'text/html'
 }
 
-const attachNonces = (request, h) => {
+const attachNonce = (request, h) => {
   if (!isOptedOut(request)) {
-    request.plugins[pluginName] = {
-      scriptNonce: newNonce(),
-      styleNonce: newNonce()
-    }
+    request.plugins[pluginName] = { nonce: newNonce() }
   }
   return h.continue
-}
-
-const giveViewTheNonces = (response, { scriptNonce, styleNonce }) => {
-  if (response.variety === 'view') {
-    response.source.context = {
-      nonce: scriptNonce,
-      ...response.source.context,
-      'script-nonce': scriptNonce,
-      'style-nonce': styleNonce
-    }
-  }
 }
 
 const setPolicyOnHtmlResponses = (request, h) => {
@@ -60,28 +46,27 @@ const setPolicyOnHtmlResponses = (request, h) => {
   if (isOptedOut(request) || !mayHoldHtml(response)) {
     return h.continue
   }
-  const nonces = request.plugins[pluginName] ?? {
-    scriptNonce: newNonce(),
-    styleNonce: newNonce()
+  const nonce = request.plugins[pluginName]?.nonce ?? newNonce()
+  headersOf(response)['Content-Security-Policy'] = policyWith(nonce)
+  if (response.variety === 'view') {
+    response.source.context = { nonce, ...response.source.context }
   }
-  headersOf(response)['Content-Security-Policy'] = policyWith(nonces)
-  giveViewTheNonces(response, nonces)
   return h.continue
 }
 
 /**
- * Sets the service's Content-Security-Policy header, with a fresh script and
- * style nonce, on every response that is HTML or has no content type yet,
- * apart from OPTIONS requests and routes whose `plugins` set
- * `'content-security-policy': false`. A rendered view gets the script nonce
- * as `nonce`, and both as `script-nonce` and `style-nonce`.
+ * Sets the service's Content-Security-Policy header, with a fresh script
+ * nonce, on every response that is HTML or has no content type yet, apart
+ * from OPTIONS requests and routes whose `plugins` set
+ * `'content-security-policy': false`. A rendered view gets the nonce as
+ * `nonce`.
  * @satisfies {import('@hapi/hapi').Plugin}
  */
 const contentSecurityPolicy = {
   plugin: {
     name: pluginName,
     register(server) {
-      server.ext('onPreHandler', attachNonces)
+      server.ext('onPreHandler', attachNonce)
       server.ext('onPreResponse', setPolicyOnHtmlResponses)
     }
   }
