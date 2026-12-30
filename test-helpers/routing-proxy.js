@@ -2,11 +2,21 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { afterAll, beforeAll, beforeEach } from 'vitest'
+
 import { config } from '#/config/config.js'
 import { createServer } from '#/server/server.js'
 import { upstreamOverrideVariable } from '#/server/routes/forwarding/upstream-address.js'
+import {
+  startRecordingUpstream,
+  unansweredAddress
+} from './recording-upstream.js'
 
-const DEFAULT_BACKEND = 'trade-imports-ins-frontend'
+/** The default backend's service in the committed routing. */
+export const INS_FRONTEND = 'trade-imports-ins-frontend'
+
+/** The `/administration` location's service in the committed routing. */
+export const INS_ADMINISTRATION = 'trade-imports-ins-administration'
 
 /**
  * Writes files into a new temporary folder laid out as `cdp-nginx/`.
@@ -118,7 +128,82 @@ export const createProxyWith = async (settings) => {
 export const createProxyRoutedBy = async (nginx, settings = {}) => {
   const environment = settings.environment ?? 'local'
   const configRoot = await routingConfigFolder({
-    [`${environment}/${DEFAULT_BACKEND}.json`]: { nginx }
+    [`${environment}/${INS_FRONTEND}.json`]: { nginx }
   })
   return createProxyWith({ ...settings, environment, configRoot })
 }
+
+const proxyRoutedBy = async ({ nginx, files, ...settings }) => {
+  if (nginx) {
+    return createProxyRoutedBy(nginx, settings)
+  }
+  const configRoot = files ? await routingConfigFolder(files) : undefined
+  return createProxyWith({ ...settings, configRoot })
+}
+
+/**
+ * For the enclosing `describe`: starts a recording upstream for each service
+ * in `upstreams`, gives each service in `unansweredUpstreams` an address
+ * nothing answers on, and builds the proxy routed to them; clears what each
+ * upstream received before every test, and stops them all afterwards.
+ *
+ * @param {object} routing
+ * @param {object} [routing.nginx] - a tenant file's `"nginx"` object; by
+ *   default the committed routing
+ * @param {Record<string, object | string>} [routing.files] - a whole config
+ *   folder, as `routingConfigFolder` takes it, in place of `nginx`
+ * @param {string} [routing.environment] - defaults to `local`
+ * @param {number} [routing.trustedHops] - defaults to the setting's default
+ * @param {Record<string, Parameters<typeof startRecordingUpstream>[0]>} [routing.upstreams]
+ *   - each service to record, with how its upstream answers
+ * @param {string[]} [routing.unansweredUpstreams]
+ * @returns {{
+ *   proxy: import('@hapi/hapi').Server,
+ *   upstreams: Record<string, Awaited<ReturnType<typeof startRecordingUpstream>>>
+ * }} filled in before the first test
+ */
+export const useRoutedProxy = ({
+  upstreams = {},
+  unansweredUpstreams = [],
+  ...routing
+}) => {
+  const started = { proxy: undefined, upstreams: {} }
+
+  beforeAll(async () => {
+    for (const [service, options] of Object.entries(upstreams)) {
+      started.upstreams[service] = await startRecordingUpstream(options)
+    }
+    const addresses = Object.fromEntries(
+      Object.entries(started.upstreams).map(([service, { url }]) => [
+        service,
+        url
+      ])
+    )
+    for (const service of unansweredUpstreams) {
+      addresses[service] = await unansweredAddress()
+    }
+    started.proxy = await proxyRoutedBy({ ...routing, upstreams: addresses })
+  })
+
+  afterAll(async () => {
+    await started.proxy?.stop({ timeout: 0 })
+    for (const upstream of Object.values(started.upstreams)) {
+      await upstream.stop()
+    }
+  })
+
+  beforeEach(() => {
+    for (const upstream of Object.values(started.upstreams)) {
+      upstream.received.length = 0
+    }
+  })
+
+  return started
+}
+
+/**
+ * @param {string} payload - an HTML page
+ * @returns {string | undefined} the text of the page's first `<h1>`
+ */
+export const headingOf = (payload) =>
+  /<h1[^>]*>([^<]*)<\/h1>/.exec(payload)?.[1]

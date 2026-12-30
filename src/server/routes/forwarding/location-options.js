@@ -2,6 +2,7 @@ import { RoutingConfigError } from './routing-config-error.js'
 
 const SUPPORTED_VARIABLES = new Set(['remote_addr', 'scheme', 'http_host'])
 const HTTP_HEADER_NAME = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
+const HTTP_HEADER_VALUE = /^[\t\x20-\x7e\x80-\xff]*$/
 const TIME_WITH_UNIT = /^([1-9]\d*)(ms|s|m|h)?$/
 const MILLISECONDS_PER_UNIT = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }
 const UNESCAPED = { '"': '"', "'": "'", '\\': '\\', t: '\t', r: '\r', n: '\n' }
@@ -77,8 +78,9 @@ const readBareArgument = (line, startIndex) => {
 /**
  * Splits one nginx directive line into its arguments as nginx reads them:
  * runs of spaces or tabs separate arguments, a `"..."` or `'...'` argument is
- * one argument without its quotes, and `\"`, `\'` and `\\` stand for the
- * character escaped.
+ * one argument without its quotes, `\"`, `\'` and `\\` stand for the
+ * character escaped, `\t`, `\r` and `\n` for a tab, carriage return and line
+ * feed, and any other `\` is kept with the character after it.
  *
  * @param {string} line - a directive, without its closing `;`
  * @returns {string[]} the directive name followed by its arguments
@@ -111,6 +113,9 @@ export const directiveArguments = (line) => {
 }
 
 const headerValueOf = (value, line) => {
+  if (!HTTP_HEADER_VALUE.test(value)) {
+    refuseLine('bad option', line)
+  }
   if (!value.includes('$')) {
     return { literal: value }
   }
@@ -164,7 +169,8 @@ const addReadTimeout = (options, readTimeoutMs, line) => {
  *   (empty for a header not sent) or one of `remote_addr`, `scheme` and
  *   `http_host`; and the read timeout in milliseconds, when set
  * @throws {RoutingConfigError} naming the line, for any other directive, a
- *   malformed one, an unsupported variable, or a header or timeout set twice
+ *   malformed one, a header value no HTTP request may carry, an unsupported
+ *   variable, or a header or timeout set twice
  */
 export const readLocationOptions = (lines) => {
   const options = { headers: [], readTimeoutMs: undefined }

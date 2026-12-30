@@ -1,10 +1,10 @@
 import { config } from '#/config/config.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { fixtureJson, fixtureText } from '#/test-helpers/fixtures.js'
-import { startRecordingUpstream } from '#/test-helpers/recording-upstream.js'
 import {
   createProxyWith,
-  routingConfigFolder
+  routingConfigFolder,
+  useRoutedProxy
 } from '#/test-helpers/routing-proxy.js'
 import { directiveArguments } from './location-options.js'
 
@@ -43,12 +43,15 @@ const headersNginxWouldSend = Object.fromEntries(
   )
 )
 
-const writeFixtureWith = (nginx) =>
-  routingConfigFolder({ 'prod/test-proxy-service.json': { nginx } })
+const fixtureFilesWith = (nginx) => ({
+  'prod/test-proxy-service.json': { nginx }
+})
 
 describe('#forwarding the cdp-nginx-upstreams test-proxy-service tenant', () => {
   test('Should refuse the tenant as it is, for its vanity URLs', async () => {
-    const configRoot = await writeFixtureWith(testProxyService.nginx)
+    const configRoot = await routingConfigFolder(
+      fixtureFilesWith(testProxyService.nginx)
+    )
 
     await expect(
       createProxyWith({ configRoot, environment: 'prod' })
@@ -59,41 +62,29 @@ describe('#forwarding the cdp-nginx-upstreams test-proxy-service tenant', () => 
   })
 
   describe('with its vanity URLs emptied', () => {
-    let testService
-    let proxy
-
-    beforeAll(async () => {
-      testService = await startRecordingUpstream()
-      proxy = await createProxyWith({
-        configRoot: await writeFixtureWith({
-          ...testProxyService.nginx,
-          vanity_urls: []
-        }),
-        environment: 'prod',
-        upstreams: { 'test-service': testService.url }
-      })
-    })
-
-    afterAll(async () => {
-      await proxy.stop({ timeout: 0 })
-      await testService.stop()
-    })
-
-    beforeEach(() => {
-      testService.received.length = 0
+    const routing = useRoutedProxy({
+      files: fixtureFilesWith({ ...testProxyService.nginx, vanity_urls: [] }),
+      environment: 'prod',
+      upstreams: { 'test-service': {} }
     })
 
     test('Should answer / with 404, as its no_default_backend sets, reaching no upstream', async () => {
-      const { statusCode } = await proxy.inject({ method: 'GET', url: '/' })
+      const { statusCode } = await routing.proxy.inject({
+        method: 'GET',
+        url: '/'
+      })
 
-      expect({ statusCode, received: testService.received }).toEqual({
+      expect({
+        statusCode,
+        received: routing.upstreams['test-service'].received
+      }).toEqual({
         statusCode: statusCodes.notFound,
         received: []
       })
     })
 
-    test("Should forward /test-service/x as /x with exactly the headers nginx's expected config sets", async () => {
-      await proxy.inject({
+    test("Should forward /test-service/x as /x with the value nginx's expected config sets for each header it sets", async () => {
+      await routing.proxy.inject({
         method: 'GET',
         url: '/test-service/x',
         headers: {
@@ -102,7 +93,7 @@ describe('#forwarding the cdp-nginx-upstreams test-proxy-service tenant', () => 
         }
       })
 
-      const [received] = testService.received
+      const [received] = routing.upstreams['test-service'].received
       expect({
         path: received.path,
         headers: Object.fromEntries(

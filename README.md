@@ -101,7 +101,7 @@ With this file, `/auth/next/sign-in` reaches the INS front door as `/auth/next/s
 
 | nginx config                    | What the proxy does                                                                                                                                                                                                                                                                                          |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The file name, `<service>.json` | The default backend: the service every path no location matches goes to, with its path and query unchanged                                                                                                                                                                                                   |
+| The file name, `<service>.json` | The default backend: the service every path no location matches goes to, with its path (normalised, see [Headers](#headers)) and query                                                                                                                                                                       |
 | `no_default_backend: true`      | No default backend: a path no location matches gets the GOV.UK not-found page with a 404                                                                                                                                                                                                                     |
 | `location_path`                 | Matches `<location_path>/...` and strips `<location_path>`, so `/administration/next` arrives as `/next` and `/administration/` as `/`. A bare `<location_path>` gets a 301 to `<location_path>/`. `<location_path>foo` goes to the default backend. A longer location wins over a shorter one it sits under |
 | `location_upstream`             | The service the location forwards to (see [Upstream addresses](#upstream-addresses))                                                                                                                                                                                                                         |
@@ -110,7 +110,8 @@ With this file, `/auth/next/sign-in` reaches the INS front door as `/auth/next/s
 | Every other key                 | `additional_paths`, `server_options` and `vanity_urls` must be empty or null; `block_direct_vpn_access` and `json_errors` false or left out; `rate_limit_zone` and `rate_limit_burst` null or left out. A key cdp-tenant-config does not know stops start-up                                                 |
 
 Each option line is read as nginx reads a directive: arguments are split on any run of spaces or tabs, and a `"..."` or
-`'...'` argument is one argument without its quotes (`\"` and `\'` inside stand for the quote). So
+`'...'` argument is one argument without its quotes. `\"`, `\'` and `\\` stand for the character escaped, `\t`, `\r`
+and `\n` for a tab, carriage return and line feed, and any other `\` is kept with the character after it. So
 `proxy_set_header X-Forwarded-For   $remote_addr` reads the same as with one space, and
 `proxy_set_header Accept-Encoding ""` sets an empty value, which, as in nginx, means the header is not sent. A line needs
 no closing `;`, as in a tenant file.
@@ -134,6 +135,9 @@ These never reach an upstream, matched as nginx matches a prefix location:
 | `/nginx-error-assets/...`                               | The proxy's own error-page assets for a GET or HEAD of a known file; the not-found page with a 404 for anything else |
 | `GET /health`                                           | `200` with `{ "message": "success" }`, for CDP's health check                                                        |
 
+Each run of `/` in a path is merged into one and dot segments are resolved before any matching, as nginx does, so
+`//upload-and-scan` is kept too and `//administration/next` goes to the `/administration` location.
+
 `/nginx-error-assets` without the slash, `/health/...` and any other method on `/health` follow the routing. A
 `location_path` under any of these, or `/health` itself, stops start-up.
 
@@ -147,13 +151,17 @@ them; set them for `npm run dev`, `npm start` and `docker run` too (see [Local D
 
 ### Headers
 
-- The request's method, path remainder, query, body and cookies go through unchanged, as do `x-cdp-request-id`,
-  `Origin`, `Sec-Fetch-*` and `Accept`.
+- The request's method, query, body and cookies go through unchanged, as do `x-cdp-request-id`, `Origin`,
+  `Sec-Fetch-*` and `Accept`. The path, or for a location its remainder, is normalised as hapi normalises it: repeated
+  slashes merged, dot segments resolved, percent-encoded unreserved characters decoded and the hex digits of any other
+  percent-encoding in capitals.
 - A location sets each header its `proxy_set_header` lines set, replacing any value the browser sent, and sends no
   header whose value is empty.
 - The default backend gets `Host` set to its own address's host, `X-Forwarded-Host` set to the browser's `Host`, and
   `X-Forwarded-For` and `X-Forwarded-Proto` set to the client's address and scheme.
 - A browser's `X-Forwarded-Prefix` and `X-Forwarded-Port` are dropped wherever a location's options do not set them.
+- A browser's `Connection`, `Proxy-Connection`, `Keep-Alive`, `TE`, `Upgrade` and `Expect` are dropped wherever a
+  location's options do not set them, as nginx drops them.
 - `$remote_addr` and `$scheme` come from the furthest hop the proxy trusts. `ROUTING_TRUSTED_HOPS` (default 1) is how
   many hops to trust, the connection counting as the first: behind one trusted hop, the client is the last
   `X-Forwarded-For` entry and the scheme the last `X-Forwarded-Proto` entry. With no forwarded headers, they are the
@@ -169,8 +177,8 @@ The proxy refuses to start, logging one error line, `Server failed to start`, wi
 - the environment's folder is missing, or holds no `.json` file or more than one
 - the file is not JSON, holds a key the tenant model does not know, or a value of the wrong type
 - a key the proxy does not support is set
-- an option is not `proxy_set_header` or `proxy_read_timeout`, is malformed, uses an unsupported variable, or sets one
-  header or the timeout twice
+- an option is not `proxy_set_header` or `proxy_read_timeout`, is malformed, sets a header value with a control
+  character other than a tab, uses an unsupported variable, or sets one header or the timeout twice
 - a `location_path` does not start with `/`, ends with `/`, is `/` alone, holds anything but letters, digits, `-`, `_`
   and `/`, is `/health` or sits under a path the proxy keeps, or matches another ignoring case
 - a `location_upstream`, or the file name, is not a CDP service name
@@ -178,7 +186,7 @@ The proxy refuses to start, logging one error line, `Server failed to start`, wi
 
 ### Checking forwarded headers in an environment
 
-At `LOG_LEVEL=debug` the proxy writes one `Request forwarded` line for each request it forwards. Its `tenant.message`
+At `LOG_LEVEL=debug` the proxy writes one `Forwarding request` line for each request it forwards, before it forwards it. Its `tenant.message`
 holds the upstream service, the `X-Forwarded-Proto` sent, whether an `X-Forwarded-For` was set, and how many entries
 the inbound `X-Forwarded-For` held. It never holds an address. The hop count says whether `ROUTING_TRUSTED_HOPS` is
 right for the environment. The line is off at the default `info` level.
@@ -201,6 +209,12 @@ The proxy differs on purpose in these ways. None changes what a service behind i
 - A 504 gets the problem page; nginx has no error page for a 504.
 - A `location_path` may hold only letters, digits, `-` and `_` between its slashes, which is stricter than nginx.
 - Two `proxy_set_header` lines for one header in one location stop start-up; nginx would send both.
+- A braced variable such as `${remote_addr}` stops start-up as an unsupported variable; nginx reads it as
+  `$remote_addr`. Write `$remote_addr`.
+- `proxy_read_timeout` takes one whole number with one unit of `ms`, `s`, `m` or `h`. A combined time such as `1m30s`,
+  and the units `d`, `w`, `M` and `y`, stop start-up; nginx reads them.
+- The default backend gets the normalised path (see [Headers](#headers)); nginx sends it the browser's path as it
+  came. The services behind the proxy are hapi services, which normalise a path the same way.
 
 ### Credits
 

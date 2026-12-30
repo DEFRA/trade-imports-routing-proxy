@@ -1,12 +1,13 @@
 import Boom from '@hapi/boom'
 
 import { config } from '#/config/config.js'
+import { errorAssetsFolder } from '#/server/routes/forwarding/kept-paths.js'
 
 export const serveStaticFiles = {
   plugin: {
     name: 'staticFiles',
     register(server) {
-      const assetFilesPath = `${config.get('assetPath')}/{param*}`
+      const assetFilesPath = `${errorAssetsFolder}/{param*}`
       server.route([
         {
           options: {

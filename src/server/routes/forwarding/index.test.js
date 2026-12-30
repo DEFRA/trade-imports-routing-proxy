@@ -1,16 +1,13 @@
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { ecsLine, recordCdpCheckedLines } from '#/test-helpers/ecs-log-lines.js'
 import {
-  startRecordingUpstream,
-  unansweredAddress
-} from '#/test-helpers/recording-upstream.js'
-import {
-  createProxyRoutedBy,
-  createProxyWith
+  INS_ADMINISTRATION,
+  INS_FRONTEND,
+  createProxyWith,
+  headingOf,
+  useRoutedProxy
 } from '#/test-helpers/routing-proxy.js'
 
-const INS_FRONTEND = 'trade-imports-ins-frontend'
-const INS_ADMINISTRATION = 'trade-imports-ins-administration'
 const BROWSER_HOST = 'ins.example.gov.uk'
 
 const forwardedHeadersOf = ({ headers }) =>
@@ -20,8 +17,6 @@ const forwardedHeadersOf = ({ headers }) =>
 
 const pathsReceived = (upstream) =>
   upstream.received.map(({ path, search }) => `${path}${search}`)
-
-const headingOf = (payload) => /<h1[^>]*>([^<]*)<\/h1>/.exec(payload)?.[1]
 
 const answerWithRedirectAndCookies = (_request, h) =>
   h
@@ -34,38 +29,16 @@ const answerWithRedirectAndCookies = (_request, h) =>
       '__Host-ins-signin-binding=; Path=/; Secure; HttpOnly; Max-Age=0'
     ])
 
-const useCommittedLocalRouting = () => {
-  const routing = {}
-
-  beforeAll(async () => {
-    routing.insFrontend = await startRecordingUpstream({
-      answer: answerWithRedirectAndCookies
-    })
-    routing.insAdministration = await startRecordingUpstream()
-    routing.proxy = await createProxyWith({
-      upstreams: {
-        [INS_FRONTEND]: routing.insFrontend.url,
-        [INS_ADMINISTRATION]: routing.insAdministration.url
-      }
-    })
-  })
-
-  afterAll(async () => {
-    await routing.proxy.stop({ timeout: 0 })
-    await routing.insFrontend.stop()
-    await routing.insAdministration.stop()
-  })
-
-  beforeEach(() => {
-    routing.insFrontend.received.length = 0
-    routing.insAdministration.received.length = 0
-  })
-
-  return routing
-}
+const receivedByEvery = (routing) =>
+  Object.values(routing.upstreams).flatMap(({ received }) => received)
 
 describe('#forwarding with the committed local routing', () => {
-  const routing = useCommittedLocalRouting()
+  const routing = useRoutedProxy({
+    upstreams: {
+      [INS_FRONTEND]: { answer: answerWithRedirectAndCookies },
+      [INS_ADMINISTRATION]: {}
+    }
+  })
 
   test.each([
     '/auth/next/sign-in?x=1',
@@ -82,8 +55,8 @@ describe('#forwarding with the committed local routing', () => {
       await routing.proxy.inject({ method: 'GET', url })
 
       expect({
-        insFrontend: pathsReceived(routing.insFrontend),
-        insAdministration: pathsReceived(routing.insAdministration)
+        insFrontend: pathsReceived(routing.upstreams[INS_FRONTEND]),
+        insAdministration: pathsReceived(routing.upstreams[INS_ADMINISTRATION])
       }).toEqual({ insFrontend: [url], insAdministration: [] })
     }
   )
@@ -91,13 +64,15 @@ describe('#forwarding with the committed local routing', () => {
   test('Should forward a POST to /health to ins-frontend, the proxy answering only GET /health', async () => {
     await routing.proxy.inject({ method: 'POST', url: '/health' })
 
-    expect(pathsReceived(routing.insFrontend)).toEqual(['/health'])
+    expect(pathsReceived(routing.upstreams[INS_FRONTEND])).toEqual(['/health'])
   })
 
   test('Should forward a POST to /nginx-error-assets, with no trailing slash, to ins-frontend', async () => {
     await routing.proxy.inject({ method: 'POST', url: '/nginx-error-assets' })
 
-    expect(pathsReceived(routing.insFrontend)).toEqual(['/nginx-error-assets'])
+    expect(pathsReceived(routing.upstreams[INS_FRONTEND])).toEqual([
+      '/nginx-error-assets'
+    ])
   })
 
   test("Should send ins-frontend the browser's Host as X-Forwarded-Host, the client's address and scheme, and no X-Forwarded-Prefix or X-Forwarded-Port though the browser sent both", async () => {
@@ -111,7 +86,9 @@ describe('#forwarding with the committed local routing', () => {
       }
     })
 
-    expect(forwardedHeadersOf(routing.insFrontend.received[0])).toEqual({
+    expect(
+      forwardedHeadersOf(routing.upstreams[INS_FRONTEND].received[0])
+    ).toEqual({
       'x-forwarded-host': BROWSER_HOST,
       'x-forwarded-for': '127.0.0.1',
       'x-forwarded-proto': 'http'
@@ -125,8 +102,8 @@ describe('#forwarding with the committed local routing', () => {
       headers: { host: BROWSER_HOST }
     })
 
-    expect(routing.insFrontend.received[0].headers.host).toBe(
-      new URL(routing.insFrontend.url).host
+    expect(routing.upstreams[INS_FRONTEND].received[0].headers.host).toBe(
+      new URL(routing.upstreams[INS_FRONTEND].url).host
     )
   })
 
@@ -145,10 +122,12 @@ describe('#forwarding with the committed local routing', () => {
     })
 
     expect({
-      insAdministration: pathsReceived(routing.insAdministration),
-      forwarded: forwardedHeadersOf(routing.insAdministration.received[0]),
-      host: routing.insAdministration.received[0].headers.host,
-      insFrontend: routing.insFrontend.received
+      insAdministration: pathsReceived(routing.upstreams[INS_ADMINISTRATION]),
+      forwarded: forwardedHeadersOf(
+        routing.upstreams[INS_ADMINISTRATION].received[0]
+      ),
+      host: routing.upstreams[INS_ADMINISTRATION].received[0].headers.host,
+      insFrontend: routing.upstreams[INS_FRONTEND].received
     }).toEqual({
       insAdministration: ['/next/session?from=d'],
       forwarded: {
@@ -157,7 +136,7 @@ describe('#forwarding with the committed local routing', () => {
         'x-forwarded-proto': 'https',
         'x-forwarded-host': BROWSER_HOST
       },
-      host: new URL(routing.insAdministration.url).host,
+      host: new URL(routing.upstreams[INS_ADMINISTRATION].url).host,
       insFrontend: []
     })
   })
@@ -165,7 +144,7 @@ describe('#forwarding with the committed local routing', () => {
   test('Should forward /administration/ to ins-administration as /', async () => {
     await routing.proxy.inject({ method: 'GET', url: '/administration/' })
 
-    expect(pathsReceived(routing.insAdministration)).toEqual(['/'])
+    expect(pathsReceived(routing.upstreams[INS_ADMINISTRATION])).toEqual(['/'])
   })
 
   test.each(['GET', 'POST'])(
@@ -179,10 +158,7 @@ describe('#forwarding with the committed local routing', () => {
       expect({
         statusCode,
         location: headers.location,
-        received: [
-          ...routing.insFrontend.received,
-          ...routing.insAdministration.received
-        ]
+        received: receivedByEvery(routing)
       }).toEqual({
         statusCode: statusCodes.movedPermanently,
         location: '/administration/?q=1',
@@ -198,8 +174,8 @@ describe('#forwarding with the committed local routing', () => {
     })
 
     expect({
-      insFrontend: pathsReceived(routing.insFrontend),
-      insAdministration: pathsReceived(routing.insAdministration)
+      insFrontend: pathsReceived(routing.upstreams[INS_FRONTEND]),
+      insAdministration: pathsReceived(routing.upstreams[INS_ADMINISTRATION])
     }).toEqual({ insFrontend: ['/auth/next'], insAdministration: [] })
   })
 
@@ -210,9 +186,33 @@ describe('#forwarding with the committed local routing', () => {
     })
 
     expect({
-      insFrontend: pathsReceived(routing.insFrontend),
-      insAdministration: pathsReceived(routing.insAdministration)
+      insFrontend: pathsReceived(routing.upstreams[INS_FRONTEND]),
+      insAdministration: pathsReceived(routing.upstreams[INS_ADMINISTRATION])
     }).toEqual({ insFrontend: [], insAdministration: ['/x'] })
+  })
+
+  test.each([
+    ['//administration/next/session?from=d', '/next/session?from=d'],
+    ['/administration//next', '/next'],
+    ['/administration///', '/']
+  ])(
+    'Should merge repeated slashes before routing, so %s reaches ins-administration as %s',
+    async (url, upstreamPath) => {
+      await routing.proxy.inject({ method: 'GET', url })
+
+      expect({
+        insFrontend: pathsReceived(routing.upstreams[INS_FRONTEND]),
+        insAdministration: pathsReceived(routing.upstreams[INS_ADMINISTRATION])
+      }).toEqual({ insFrontend: [], insAdministration: [upstreamPath] })
+    }
+  )
+
+  test('Should merge repeated slashes in the path only, so //auth//next?to=//x reaches ins-frontend as /auth/next?to=//x', async () => {
+    await routing.proxy.inject({ method: 'GET', url: '//auth//next?to=//x' })
+
+    expect(pathsReceived(routing.upstreams[INS_FRONTEND])).toEqual([
+      '/auth/next?to=//x'
+    ])
   })
 
   test.each([
@@ -221,7 +221,11 @@ describe('#forwarding with the committed local routing', () => {
     ['GET', '/upload-and-scanner'],
     ['GET', '/problem-with-service.html'],
     ['POST', '/service-not-found.html'],
-    ['GET', '/service-not-found.html/more']
+    ['GET', '/service-not-found.html/more'],
+    ['GET', '//upload-and-scan'],
+    ['POST', '//upload-and-scan//abc-123'],
+    ['GET', '//problem-with-service.html'],
+    ['GET', '///service-not-found.html']
   ])(
     'Should answer %s %s with the not-found page and 404, reaching no upstream',
     async (method, url) => {
@@ -233,10 +237,7 @@ describe('#forwarding with the committed local routing', () => {
       expect({
         statusCode,
         heading: headingOf(payload),
-        received: [
-          ...routing.insFrontend.received,
-          ...routing.insAdministration.received
-        ]
+        received: receivedByEvery(routing)
       }).toEqual({
         statusCode: statusCodes.notFound,
         heading: 'Sorry, this service is not found',
@@ -245,7 +246,7 @@ describe('#forwarding with the committed local routing', () => {
     }
   )
 
-  test("Should forward a POST with its query and form body intact and no crumb, and answer with the upstream's status, Location, both cookies and Cache-Control, adding no security headers", async () => {
+  test("Should forward a POST with its query and form body intact, and answer with the upstream's status, Location, both cookies and Cache-Control, adding no security headers", async () => {
     const response = await routing.proxy.inject({
       method: 'POST',
       url: '/auth/next/sign-in?relationshipId=rel-1',
@@ -256,7 +257,7 @@ describe('#forwarding with the committed local routing', () => {
       payload: 'organisation=org-1&confirm=yes'
     })
 
-    const [received] = routing.insFrontend.received
+    const [received] = routing.upstreams[INS_FRONTEND].received
     expect({
       received: {
         method: received.method,
@@ -298,46 +299,27 @@ describe('#forwarding with the committed local routing', () => {
 })
 
 describe('#forwarding with more locations in the file', () => {
-  const upstreams = {}
-  let proxy
-
-  beforeAll(async () => {
-    for (const service of [INS_FRONTEND, 'parent-service', 'child-service']) {
-      upstreams[service] = await startRecordingUpstream()
-    }
-    proxy = await createProxyRoutedBy(
-      {
-        additional_locations: [
-          { location_path: '/journey', location_upstream: 'parent-service' },
-          {
-            location_path: '/journey/admin',
-            location_upstream: 'child-service'
-          }
-        ]
-      },
-      {
-        upstreams: Object.fromEntries(
-          Object.entries(upstreams).map(([service, { url }]) => [service, url])
-        )
-      }
-    )
-  })
-
-  afterAll(async () => {
-    await proxy.stop({ timeout: 0 })
-    for (const upstream of Object.values(upstreams)) {
-      await upstream.stop()
-    }
+  const routing = useRoutedProxy({
+    nginx: {
+      additional_locations: [
+        { location_path: '/journey', location_upstream: 'parent-service' },
+        {
+          location_path: '/journey/admin',
+          location_upstream: 'child-service'
+        }
+      ]
+    },
+    upstreams: { [INS_FRONTEND]: {}, 'parent-service': {}, 'child-service': {} }
   })
 
   test('Should route each location in the file to its upstream, the nested location winning over its parent, and the rest to the default backend', async () => {
     for (const url of ['/journey/start', '/journey/admin/users', '/other']) {
-      await proxy.inject({ method: 'GET', url })
+      await routing.proxy.inject({ method: 'GET', url })
     }
 
     expect(
       Object.fromEntries(
-        Object.entries(upstreams).map(([service, upstream]) => [
+        Object.entries(routing.upstreams).map(([service, upstream]) => [
           service,
           pathsReceived(upstream)
         ])
@@ -351,28 +333,17 @@ describe('#forwarding with more locations in the file', () => {
 })
 
 describe('#forwarding with no default backend', () => {
-  let insAdministration
-  let proxy
-
-  beforeAll(async () => {
-    insAdministration = await startRecordingUpstream()
-    proxy = await createProxyRoutedBy(
-      {
-        no_default_backend: true,
-        additional_locations: [
-          {
-            location_path: '/administration',
-            location_upstream: INS_ADMINISTRATION
-          }
-        ]
-      },
-      { upstreams: { [INS_ADMINISTRATION]: insAdministration.url } }
-    )
-  })
-
-  afterAll(async () => {
-    await proxy.stop({ timeout: 0 })
-    await insAdministration.stop()
+  const routing = useRoutedProxy({
+    nginx: {
+      no_default_backend: true,
+      additional_locations: [
+        {
+          location_path: '/administration',
+          location_upstream: INS_ADMINISTRATION
+        }
+      ]
+    },
+    upstreams: { [INS_ADMINISTRATION]: {} }
   })
 
   test.each([
@@ -382,12 +353,15 @@ describe('#forwarding with no default backend', () => {
   ])(
     'Should answer %s %s, which no location matches, with the not-found page and 404, reaching no upstream',
     async (method, url) => {
-      const { statusCode, payload } = await proxy.inject({ method, url })
+      const { statusCode, payload } = await routing.proxy.inject({
+        method,
+        url
+      })
 
       expect({
         statusCode,
         heading: headingOf(payload),
-        received: insAdministration.received
+        received: receivedByEvery(routing)
       }).toEqual({
         statusCode: statusCodes.notFound,
         heading: 'Sorry, this service is not found',
@@ -397,49 +371,38 @@ describe('#forwarding with no default backend', () => {
   )
 
   test('Should still forward a location', async () => {
-    await proxy.inject({ method: 'GET', url: '/administration/next' })
+    await routing.proxy.inject({ method: 'GET', url: '/administration/next' })
 
-    expect(pathsReceived(insAdministration)).toEqual(['/next'])
+    expect(pathsReceived(routing.upstreams[INS_ADMINISTRATION])).toEqual([
+      '/next'
+    ])
   })
 })
 
 describe('#forwarding to an upstream that fails', () => {
-  let slowAdministration
-  let proxy
-
-  beforeAll(async () => {
-    slowAdministration = await startRecordingUpstream({
-      answer: async (_request, h) => {
-        await new Promise((resolve) => setTimeout(resolve, 500))
-        return h.response('late')
-      }
-    })
-    proxy = await createProxyRoutedBy(
-      {
-        additional_locations: [
-          {
-            location_path: '/administration',
-            location_upstream: INS_ADMINISTRATION,
-            nginx_location_options: ['proxy_read_timeout 100ms']
-          }
-        ]
-      },
-      {
-        upstreams: {
-          [INS_FRONTEND]: await unansweredAddress(),
-          [INS_ADMINISTRATION]: slowAdministration.url
+  const routing = useRoutedProxy({
+    nginx: {
+      additional_locations: [
+        {
+          location_path: '/administration',
+          location_upstream: INS_ADMINISTRATION,
+          nginx_location_options: ['proxy_read_timeout 100ms']
+        }
+      ]
+    },
+    upstreams: {
+      [INS_ADMINISTRATION]: {
+        answer: async (_request, h) => {
+          await new Promise((resolve) => setTimeout(resolve, 500))
+          return h.response('late')
         }
       }
-    )
-  })
-
-  afterAll(async () => {
-    await proxy.stop({ timeout: 0 })
-    await slowAdministration.stop()
+    },
+    unansweredUpstreams: [INS_FRONTEND]
   })
 
   test('Should answer an upstream that does not answer with the problem page and 502', async () => {
-    const { statusCode, payload } = await proxy.inject({
+    const { statusCode, payload } = await routing.proxy.inject({
       method: 'GET',
       url: '/auth/next/sign-in'
     })
@@ -451,7 +414,7 @@ describe('#forwarding to an upstream that fails', () => {
   })
 
   test('Should answer an upstream slower than its proxy_read_timeout with the problem page and 504', async () => {
-    const { statusCode, payload } = await proxy.inject({
+    const { statusCode, payload } = await routing.proxy.inject({
       method: 'GET',
       url: '/administration/next/session'
     })

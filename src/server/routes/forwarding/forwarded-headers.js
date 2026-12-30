@@ -2,7 +2,16 @@ import { config } from '#/config/config.js'
 import { tenantFields } from '#/server/common/helpers/logging/log-fields.js'
 import { inboundForwardedForCount, trustedClient } from './trusted-client.js'
 
-const HEADERS_ONLY_THE_PROXY_SETS = ['x-forwarded-prefix', 'x-forwarded-port']
+const HEADERS_ONLY_THE_PROXY_SETS = [
+  'x-forwarded-prefix',
+  'x-forwarded-port',
+  'connection',
+  'proxy-connection',
+  'keep-alive',
+  'te',
+  'upgrade',
+  'expect'
+]
 
 /**
  * The headers the default backend gets: the browser's `Host` as
@@ -57,7 +66,7 @@ const logForwarded = (request, service, sent) => {
       forwardedForSet: 'x-forwarded-for' in sent,
       inboundForwardedForCount: inboundForwardedForCount(request)
     }),
-    'Request forwarded'
+    'Forwarding request'
   )
 }
 
@@ -65,8 +74,10 @@ const logForwarded = (request, service, sent) => {
  * A route pre-handler that works out the headers an upstream gets, removes
  * from the request those it must not get, and returns those to set over the
  * browser's: each header in `headers` with its value, the trace header, and
- * none whose value is empty. `X-Forwarded-Prefix` and `X-Forwarded-Port` are
- * removed unless `headers` sets them.
+ * none whose value is empty. `X-Forwarded-Prefix`, `X-Forwarded-Port`,
+ * `Connection`, `Proxy-Connection`, `Keep-Alive`, `TE`, `Upgrade` and `Expect`
+ * are removed unless `headers` sets them. Writes one debug line saying what is
+ * about to be forwarded.
  *
  * @param {object} upstream
  * @param {string} upstream.service - the upstream's CDP service name, for the log
@@ -75,7 +86,7 @@ const logForwarded = (request, service, sent) => {
  *   address and scheme, the connection included
  * @returns {import('@hapi/hapi').Lifecycle.Method}
  */
-export const stripAndChooseForwardedHeaders =
+export const stripChooseAndLogForwardedHeaders =
   ({ service, headers }, trustedHops) =>
   (request) => {
     const { sent, dropped } = decideHeaders(request, headers, trustedHops)

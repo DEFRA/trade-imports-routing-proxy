@@ -1,4 +1,5 @@
 import { config } from '#/config/config.js'
+import { refusalOf } from '#/test-helpers/refusal.js'
 import { routingConfigFolder } from '#/test-helpers/routing-proxy.js'
 import { readRouting } from './routing-config.js'
 
@@ -26,15 +27,6 @@ const readNginx = async (nginx, { environment = 'local' } = {}) =>
     environment,
     variables: OVERRIDES
   })
-
-const refusalOf = async (read) => {
-  try {
-    await read()
-  } catch (error) {
-    return { reason: error.reason, details: error.details }
-  }
-  return 'not refused'
-}
 
 const readCommitted = (environment, variables = {}) =>
   readRouting({
@@ -221,6 +213,22 @@ describe('#readRouting refusals', () => {
       })
     }
   )
+
+  test("Should keep the JSON parser's error as the unreadable file refusal's cause, naming the environment and file", async () => {
+    const configRoot = await routingConfigFolder({
+      [`dev/${FILE}`]: '{ "nginx": '
+    })
+
+    expect(() =>
+      readRouting({ configRoot, environment: 'dev', variables: {} })
+    ).toThrow(
+      expect.objectContaining({
+        reason: 'unreadable file',
+        details: { environment: 'dev', file: FILE },
+        cause: expect.any(SyntaxError)
+      })
+    )
+  })
 
   test.each([
     [{ nginx: {}, zone: 'public' }, 'zone'],

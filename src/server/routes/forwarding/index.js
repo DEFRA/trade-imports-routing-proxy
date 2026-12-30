@@ -6,9 +6,10 @@ import { createLogger } from '#/server/common/helpers/logging/logger.js'
 import { tenantFields } from '#/server/common/helpers/logging/log-fields.js'
 import {
   defaultBackendHeaders,
-  stripAndChooseForwardedHeaders
+  stripChooseAndLogForwardedHeaders
 } from './forwarded-headers.js'
 import { errorAssetsFolder, isKeptPath } from './kept-paths.js'
+import { mergeRepeatedSlashes } from './merge-slashes.js'
 import { readRouting } from './routing-config.js'
 
 const logger = createLogger()
@@ -33,7 +34,7 @@ const forwardingOptions = (upstream, trustedHops) => ({
   security: false,
   pre: [
     {
-      method: stripAndChooseForwardedHeaders(upstream, trustedHops),
+      method: stripChooseAndLogForwardedHeaders(upstream, trustedHops),
       assign: 'forwardedHeaders'
     }
   ]
@@ -133,6 +134,7 @@ export const forwarding = {
         variables: process.env
       })
       await server.register(H2o2)
+      server.ext('onRequest', mergeRepeatedSlashes)
       for (const location of locations) {
         registerLocation(server, location, trustedHops)
       }

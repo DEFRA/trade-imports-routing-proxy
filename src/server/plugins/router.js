@@ -2,6 +2,7 @@ import inert from '@hapi/inert'
 
 import { health } from '../routes/health/index.js'
 import { forwarding } from '../routes/forwarding/index.js'
+import { errorAssetsFolder } from '../routes/forwarding/kept-paths.js'
 import { serveStaticFiles } from './serve-static-files.js'
 import { config } from '#/config/config.js'
 
@@ -20,7 +21,7 @@ async function registerStaticAssets(server) {
   await server.register({
     plugin: (await import('@defra/hapi-connect')).default,
     options: {
-      path: config.get('assetPath'),
+      path: errorAssetsFolder,
       middleware: [vite.middlewares]
     }
   })

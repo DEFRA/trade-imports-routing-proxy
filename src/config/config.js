@@ -51,11 +51,6 @@ export const config = convict({
     format: String,
     default: path.resolve(dirname, '../..')
   },
-  assetPath: {
-    doc: "The path the error pages' assets are served under: the path CDP's nginx keeps for its own error-page assets",
-    format: String,
-    default: '/nginx-error-assets'
-  },
   isProduction: {
     doc: 'If this application running in the production environment',
     format: Boolean,

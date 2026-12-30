@@ -1,7 +1,5 @@
-import { config } from '#/config/config.js'
-
 /** The path the error pages' assets are served under, with no trailing `/`. */
-export const errorAssetsFolder = config.get('assetPath')
+export const errorAssetsFolder = '/nginx-error-assets'
 
 /**
  * The path prefixes CDP's nginx keeps for itself, which never reach an

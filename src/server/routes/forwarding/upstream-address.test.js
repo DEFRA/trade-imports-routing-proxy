@@ -2,15 +2,7 @@ import {
   upstreamAddress,
   upstreamOverrideVariable
 } from './upstream-address.js'
-
-const refusalOf = (read) => {
-  try {
-    read()
-  } catch (error) {
-    return { reason: error.reason, details: error.details }
-  }
-  return 'not refused'
-}
+import { refusalOf } from '#/test-helpers/refusal.js'
 
 describe('#upstreamOverrideVariable', () => {
   test('Should name the override UPSTREAM_ with the service in capitals, hyphens as underscores, and _URL', () => {

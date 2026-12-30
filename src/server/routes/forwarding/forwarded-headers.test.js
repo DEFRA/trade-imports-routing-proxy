@@ -4,53 +4,29 @@ import {
   ecsLine,
   recordCdpCheckedLines
 } from '#/test-helpers/ecs-log-lines.js'
-import { startRecordingUpstream } from '#/test-helpers/recording-upstream.js'
-import { createProxyRoutedBy } from '#/test-helpers/routing-proxy.js'
+import {
+  INS_ADMINISTRATION,
+  INS_FRONTEND,
+  useRoutedProxy
+} from '#/test-helpers/routing-proxy.js'
 
-const INS_FRONTEND = 'trade-imports-ins-frontend'
-const INS_ADMINISTRATION = 'trade-imports-ins-administration'
 const BROWSER = '203.0.113.9'
 const INGRESS_ADDED = '198.51.100.7'
 
-const useProxyWithLocationOptions = (optionLines, { trustedHops } = {}) => {
-  const routing = {}
-
-  beforeAll(async () => {
-    routing.insFrontend = await startRecordingUpstream()
-    routing.insAdministration = await startRecordingUpstream()
-    routing.proxy = await createProxyRoutedBy(
-      {
-        additional_locations: [
-          {
-            location_path: '/administration',
-            location_upstream: INS_ADMINISTRATION,
-            nginx_location_options: optionLines
-          }
-        ]
-      },
-      {
-        trustedHops,
-        upstreams: {
-          [INS_FRONTEND]: routing.insFrontend.url,
-          [INS_ADMINISTRATION]: routing.insAdministration.url
+const useProxyWithLocationOptions = (optionLines, { trustedHops } = {}) =>
+  useRoutedProxy({
+    nginx: {
+      additional_locations: [
+        {
+          location_path: '/administration',
+          location_upstream: INS_ADMINISTRATION,
+          nginx_location_options: optionLines
         }
-      }
-    )
+      ]
+    },
+    trustedHops,
+    upstreams: { [INS_FRONTEND]: {}, [INS_ADMINISTRATION]: {} }
   })
-
-  afterAll(async () => {
-    await routing.proxy.stop({ timeout: 0 })
-    await routing.insFrontend.stop()
-    await routing.insAdministration.stop()
-  })
-
-  beforeEach(() => {
-    routing.insFrontend.received.length = 0
-    routing.insAdministration.received.length = 0
-  })
-
-  return routing
-}
 
 const headersReceived = (upstream, names) =>
   Object.fromEntries(
@@ -75,7 +51,7 @@ describe('#forwarded headers from option lines read as nginx reads them', () => 
     })
 
     expect(
-      headersReceived(routing.insAdministration, [
+      headersReceived(routing.upstreams[INS_ADMINISTRATION], [
         'x-forwarded-for',
         'accept-encoding',
         'x-journey'
@@ -96,11 +72,11 @@ describe('#forwarded headers behind one trusted hop', () => {
   const forwardedNames = ['x-forwarded-for', 'x-forwarded-proto']
 
   test.each([
-    ['a location', '/administration/next', 'insAdministration'],
-    ['the default backend', '/auth/next', 'insFrontend']
+    ['a location', '/administration/next', INS_ADMINISTRATION],
+    ['the default backend', '/auth/next', INS_FRONTEND]
   ])(
     "Should send %s only the ingress-added address from X-Forwarded-For and the ingress's X-Forwarded-Proto",
-    async (_upstreamKind, url, upstreamKey) => {
+    async (_upstreamKind, url, service) => {
       await routing.proxy.inject({
         method: 'GET',
         url,
@@ -110,7 +86,9 @@ describe('#forwarded headers behind one trusted hop', () => {
         }
       })
 
-      expect(headersReceived(routing[upstreamKey], forwardedNames)).toEqual({
+      expect(
+        headersReceived(routing.upstreams[service], forwardedNames)
+      ).toEqual({
         'x-forwarded-for': INGRESS_ADDED,
         'x-forwarded-proto': 'https'
       })
@@ -120,7 +98,9 @@ describe('#forwarded headers behind one trusted hop', () => {
   test("Should send the connection's own address and scheme when no forwarded headers came", async () => {
     await routing.proxy.inject({ method: 'GET', url: '/administration/next' })
 
-    expect(headersReceived(routing.insAdministration, forwardedNames)).toEqual({
+    expect(
+      headersReceived(routing.upstreams[INS_ADMINISTRATION], forwardedNames)
+    ).toEqual({
       'x-forwarded-for': '127.0.0.1',
       'x-forwarded-proto': 'http'
     })
@@ -147,7 +127,7 @@ describe('#forwarded headers behind one trusted hop', () => {
     })
 
     expect(
-      headersReceived(routing.insAdministration, [
+      headersReceived(routing.upstreams[INS_ADMINISTRATION], [
         ...Object.keys(browserHeaders),
         'x-forwarded-port',
         'x-forwarded-prefix'
@@ -158,6 +138,47 @@ describe('#forwarded headers behind one trusted hop', () => {
       'x-forwarded-prefix': 'not sent'
     })
   })
+
+  test.each([
+    ['a location', '/administration/next', INS_ADMINISTRATION],
+    ['the default backend', '/auth/next', INS_FRONTEND]
+  ])(
+    "Should send %s none of the browser's Proxy-Connection, Keep-Alive, TE, Upgrade and Expect, and not its Connection, keeping X-Forwarded-For",
+    async (_upstreamKind, url, service) => {
+      await routing.proxy.inject({
+        method: 'GET',
+        url,
+        headers: {
+          connection: 'x-forwarded-for',
+          'proxy-connection': 'keep-alive',
+          'keep-alive': 'timeout=5',
+          te: 'trailers',
+          upgrade: 'websocket',
+          expect: '100-continue'
+        }
+      })
+
+      expect(
+        headersReceived(routing.upstreams[service], [
+          'connection',
+          'proxy-connection',
+          'keep-alive',
+          'te',
+          'upgrade',
+          'expect',
+          'x-forwarded-for'
+        ])
+      ).toEqual({
+        connection: 'close',
+        'proxy-connection': 'not sent',
+        'keep-alive': 'not sent',
+        te: 'not sent',
+        upgrade: 'not sent',
+        expect: 'not sent',
+        'x-forwarded-for': '127.0.0.1'
+      })
+    }
+  )
 })
 
 describe('#forwarded headers behind two trusted hops', () => {
@@ -180,7 +201,7 @@ describe('#forwarded headers behind two trusted hops', () => {
     })
 
     expect(
-      headersReceived(routing.insAdministration, [
+      headersReceived(routing.upstreams[INS_ADMINISTRATION], [
         'x-forwarded-for',
         'x-forwarded-proto'
       ])
@@ -216,10 +237,10 @@ describe('#forwarded request debug line', () => {
         }
       })
 
-      expect(ecsLog.linesWithMessage('Request forwarded')).toEqual([
+      expect(ecsLog.linesWithMessage('Forwarding request')).toEqual([
         ecsLine({
           level: 'debug',
-          message: 'Request forwarded',
+          message: 'Forwarding request',
           fields: {
             tenant: {
               message: `upstream ${INS_ADMINISTRATION}, forwardedProto https, forwardedForSet true, inboundForwardedForCount 2`
@@ -234,10 +255,10 @@ describe('#forwarded request debug line', () => {
     test('Should write the scheme http and a hop count of 0 for a request with no forwarded headers', async () => {
       await routing.proxy.inject({ method: 'GET', url: '/auth/next' })
 
-      expect(ecsLog.linesWithMessage('Request forwarded')).toEqual([
+      expect(ecsLog.linesWithMessage('Forwarding request')).toEqual([
         ecsLine({
           level: 'debug',
-          message: 'Request forwarded',
+          message: 'Forwarding request',
           fields: {
             tenant: {
               message: `upstream ${INS_FRONTEND}, forwardedProto http, forwardedForSet true, inboundForwardedForCount 0`
@@ -258,8 +279,8 @@ describe('#forwarded request debug line', () => {
       await routing.proxy.inject({ method: 'GET', url: '/administration/x' })
 
       expect({
-        forwardedLines: ecsLog.linesWithMessage('Request forwarded'),
-        received: routing.insAdministration.received.length
+        forwardedLines: ecsLog.linesWithMessage('Forwarding request'),
+        received: routing.upstreams[INS_ADMINISTRATION].received.length
       }).toEqual({ forwardedLines: [], received: 1 })
     })
   })

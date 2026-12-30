@@ -1,5 +1,6 @@
 import { directiveArguments, readLocationOptions } from './location-options.js'
 import { fixtureJson } from '#/test-helpers/fixtures.js'
+import { refusalOf } from '#/test-helpers/refusal.js'
 
 // eslint-disable-next-line no-template-curly-in-string
 const BRACED_HTTP_HOST = '${http_host}'
@@ -7,15 +8,6 @@ const BRACED_HTTP_HOST = '${http_host}'
 const sjpTestProxyLocations = fixtureJson(
   'cdp-tenant-config/sjp-test-proxy.json'
 ).nginx.additional_locations
-
-const refusalOf = (read) => {
-  try {
-    read()
-  } catch (error) {
-    return { reason: error.reason, details: error.details }
-  }
-  return 'not refused'
-}
 
 describe('#directiveArguments', () => {
   test.each([
@@ -143,7 +135,10 @@ describe('#readLocationOptions', () => {
     'proxy_set_header Host',
     'proxy_set_header Host a b',
     'proxy_set_header "Bad Name" value',
-    'proxy_set_header X-Colon: value'
+    'proxy_set_header X-Colon: value',
+    String.raw`proxy_set_header X-Split "one\ntwo"`,
+    String.raw`proxy_set_header X-Return one\rtwo`,
+    'proxy_set_header X-Nul "a\u0000b"'
   ])('Should refuse %j as a bad option, naming the line', (line) => {
     expect(refusalOf(() => readLocationOptions([line]))).toEqual({
       reason: 'bad option',

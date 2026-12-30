@@ -61,8 +61,8 @@ const tenantFileIn = (folder) => {
 const tenantFileContent = (filePath) => {
   try {
     return JSON.parse(readFileSync(filePath, 'utf8'))
-  } catch {
-    throw new RoutingConfigError('unreadable file')
+  } catch (error) {
+    throw new RoutingConfigError('unreadable file', {}, { cause: error })
   }
 }
 
@@ -211,7 +211,11 @@ export const readRouting = ({ configRoot, environment, variables }) => {
     return routingIn(folder, environment, variables)
   } catch (error) {
     if (error.code === 'ENOENT') {
-      throw new RoutingConfigError('missing file', { environment })
+      throw new RoutingConfigError(
+        'missing file',
+        { environment },
+        { cause: error }
+      )
     }
     throw error instanceof RoutingConfigError
       ? error.within({ environment })

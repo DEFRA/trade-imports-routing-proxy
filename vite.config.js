@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite'
 import { NodePackageImporter } from 'sass-embedded'
 
+import { errorAssetsFolder } from './src/server/routes/forwarding/kept-paths.js'
+
 export default defineConfig({
-  base: '/nginx-error-assets',
+  base: errorAssetsFolder,
   build: {
     outDir: '.public',
     manifest: true,
