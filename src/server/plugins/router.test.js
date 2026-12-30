@@ -7,12 +7,12 @@ describe('#router', () => {
     const server = Hapi.server()
     server.route({
       method: 'GET',
-      path: '/favicon.ico',
+      path: '/nginx-error-assets/{param*}',
       handler: () => null
     })
 
     await expect(server.register(router)).rejects.toThrow(
-      'New route /favicon.ico conflicts with existing /favicon.ico'
+      'New route /nginx-error-assets/{param*} conflicts with existing /nginx-error-assets/{param*}'
     )
   })
 })

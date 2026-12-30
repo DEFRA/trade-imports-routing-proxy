@@ -52,10 +52,9 @@ export const config = convict({
     default: path.resolve(dirname, '../..')
   },
   assetPath: {
-    doc: 'Asset path',
+    doc: "The path the error pages' assets are served under: the path CDP's nginx keeps for its own error-page assets",
     format: String,
-    default: '/public',
-    env: 'ASSET_PATH'
+    default: '/nginx-error-assets'
   },
   isProduction: {
     doc: 'If this application running in the production environment',
@@ -107,22 +106,32 @@ export const config = convict({
     default: null,
     env: 'HTTP_PROXY'
   },
-  tradeImportsInsFrontend: {
-    internalUrl: {
-      doc: 'Trade Imports INS Frontend internal URL, which requests under /auth/next are forwarded to; unset, they are not forwarded. Not the browser-visible INS front door URL the journey frontends set as TRADE_IMPORTS_INS_FRONTEND_URL.',
-      format: 'url',
-      nullable: true,
-      default: null,
-      env: 'TRADE_IMPORTS_INS_FRONTEND_INTERNAL_URL'
-    }
+  cdpEnvironment: {
+    doc: "The CDP-injected environment name, or 'local' when it is unset. Names the cdp-nginx folder the routing is read from, and the environment in each upstream's derived address.",
+    format: [
+      'dev',
+      'test',
+      'perf-test',
+      'ext-test',
+      'prod',
+      'infra-dev',
+      'management',
+      'local'
+    ],
+    default: 'local',
+    env: 'ENVIRONMENT'
   },
-  tradeImportsInsAdministration: {
-    internalUrl: {
-      doc: 'Trade Imports INS Administration internal URL, which requests under /administration/next are forwarded to, without the /administration prefix; unset, they are not forwarded.',
-      format: 'url',
-      nullable: true,
-      default: null,
-      env: 'TRADE_IMPORTS_INS_ADMINISTRATION_INTERNAL_URL'
+  routing: {
+    configRoot: {
+      doc: 'The folder holding one cdp-nginx/<environment> folder per environment',
+      format: String,
+      default: path.resolve(dirname, '../../cdp-nginx')
+    },
+    trustedHops: {
+      doc: "How many proxy hops in front of this one to trust for the client's address and scheme: the connection itself, then each X-Forwarded-For entry from the end",
+      format: 'nat',
+      default: 1,
+      env: 'ROUTING_TRUSTED_HOPS'
     }
   },
   isSecureContextEnabled: {
@@ -149,50 +158,6 @@ export const config = convict({
       format: String,
       default: 'x-cdp-request-id',
       env: 'TRACING_HEADER'
-    }
-  },
-  cookieConsent: {
-    name: {
-      doc: 'Name of cookie that stores the user consent preference',
-      format: String,
-      default: `${encodeURIComponent('trade-imports-routing-proxy')}_policy`
-    },
-    policy: {
-      clearInvalid: {
-        doc: 'Clear the cookie if it fails validation (e.g. bad JSON)',
-        format: Boolean,
-        default: true
-      },
-      encoding: {
-        doc: 'Hapi cookie encoding — base64json automatically serialises objects',
-        format: String,
-        default: 'base64json'
-      },
-      isSameSite: {
-        doc: 'SameSite attribute — Lax allows the cookie on top-level navigations',
-        format: String,
-        default: 'Lax'
-      },
-      isSecure: {
-        doc: 'Secure flag — only send cookie over HTTPS in production',
-        format: Boolean,
-        default: isProduction
-      }
-    },
-    config: {
-      ttl: {
-        doc: 'Cookie time-to-live in milliseconds (1 year)',
-        format: 'nat',
-        default: 1000 * 60 * 60 * 24 * 365
-      }
-    }
-  },
-  googleAnalytics: {
-    googleTagManagerKey: {
-      doc: 'Google Tag Manager container ID (e.g. GTM-XXXXXXXX)',
-      format: String,
-      default: '',
-      env: 'GOOGLE_TAG_MANAGER_KEY'
     }
   }
 })

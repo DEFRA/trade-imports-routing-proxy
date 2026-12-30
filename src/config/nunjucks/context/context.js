@@ -2,7 +2,6 @@ import path from 'node:path'
 import { readFileSync } from 'node:fs'
 
 import { config } from '#/config/config.js'
-import { buildNavigation } from './build-navigation.js'
 import { createLogger } from '#/server/common/helpers/logging/logger.js'
 import { tenantFields } from '#/server/common/helpers/logging/log-fields.js'
 
@@ -13,14 +12,9 @@ const manifestPath = path.join(
   '.public/.vite/manifest.json'
 )
 
-const googleTagManagerKey = config.get('googleAnalytics.googleTagManagerKey')
-if (!googleTagManagerKey && config.get('isProduction')) {
-  logger.warn('Analytics googleTagManagerKey not set')
-}
-
 let viteManifest
 
-export function context(request) {
+export function context() {
   if (config.get('isProduction') && !viteManifest) {
     try {
       viteManifest = JSON.parse(readFileSync(manifestPath, 'utf-8'))
@@ -37,12 +31,6 @@ export function context(request) {
 
   return {
     assetPath: `${assetPath}/assets`,
-    serviceName: config.get('serviceName'),
-    serviceUrl: '/',
-    cookieName: config.get('cookieConsent.name'),
-    googleTagManagerKey,
-    breadcrumbs: [],
-    navigation: buildNavigation(request),
     getAssetPath(asset) {
       if (!config.get('isProduction')) {
         return `${assetPath}/${asset}`

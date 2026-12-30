@@ -10,10 +10,7 @@ import { nunjucksConfig } from '#/config/nunjucks/nunjucks.js'
 import { requestTracing } from './plugins/request-tracing.js'
 import { requestLogger } from './plugins/request-logger.js'
 import { secureContext } from '@defra/hapi-secure-context'
-import { contentSecurityPolicy } from './plugins/content-security-policy.js'
 import { metrics } from '@defra/cdp-metrics'
-import { cookieConsent } from '#/server/plugins/cookie-consent.js'
-import { csrf } from '#/server/plugins/csrf.js'
 
 export async function createServer() {
   const server = hapi.server({
@@ -39,9 +36,6 @@ export async function createServer() {
         xframe: true
       }
     },
-    router: {
-      stripTrailingSlash: true
-    },
     state: {
       strictHeader: false
     }
@@ -52,11 +46,8 @@ export async function createServer() {
     metrics,
     secureContext,
     pulse,
-    contentSecurityPolicy,
     nunjucksConfig,
     Scooter,
-    csrf,
-    cookieConsent,
     router
   ])
 

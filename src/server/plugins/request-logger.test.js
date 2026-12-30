@@ -11,25 +11,25 @@ import {
 } from '#/test-helpers/ecs-log-lines.js'
 import { config } from '#/config/config.js'
 
-const isLeftOutOfTheRequestLog = (path) =>
-  requestLogger.options.ignoreFunc(undefined, { path })
+const isLeftOutOfTheRequestLog = (method, path) =>
+  requestLogger.options.ignoreFunc(undefined, { method, path })
 
 describe('#requestLogger', () => {
-  test.each([
-    '/public',
-    '/public/stylesheets/application.css',
-    '/health',
-    '/favicon.ico'
-  ])('Should leave %s out of the request log', (path) => {
-    expect(isLeftOutOfTheRequestLog(path)).toBe(true)
+  test('Should leave GET /health out of the request log', () => {
+    expect(isLeftOutOfTheRequestLog('get', '/health')).toBe(true)
   })
 
-  test.each(['/', '/auth/sign-in', '/healthcheck', '/notifications'])(
-    'Should log %s',
-    (path) => {
-      expect(isLeftOutOfTheRequestLog(path)).toBe(false)
-    }
-  )
+  test.each([
+    ['post', '/health'],
+    ['get', '/'],
+    ['get', '/auth/sign-in'],
+    ['get', '/healthcheck'],
+    ['get', '/public/stylesheets/application.css'],
+    ['get', '/favicon.ico'],
+    ['get', '/nginx-error-assets/stylesheets/application.css']
+  ])('Should log %s %s', (method, path) => {
+    expect(isLeftOutOfTheRequestLog(method, path)).toBe(false)
+  })
 })
 
 const PAGE_PATH = '/notifications/NOT-26-1'
@@ -164,12 +164,34 @@ describe('#requestLogger lines', () => {
     expect(ecsLog.lines().at(-1).http.response).toEqual({ status_code: 500 })
   })
 
-  test.each(['/health', '/public/app.css'])(
-    'Should write no line for a request to %s',
-    async (path) => {
+  test('Should write no line for GET /health', async () => {
+    await server.inject('/health')
+
+    expect(ecsLog.lines()).toEqual([])
+  })
+
+  test.each([
+    ['/public/app.css', 200],
+    ['/nginx-error-assets/missing.css', 404]
+  ])(
+    'Should write the completed request for %s with its path and status %i',
+    async (path, statusCode) => {
       await server.inject(path)
 
-      expect(ecsLog.lines()).toEqual([])
+      expect(ecsLog.linesWithMessage(REQUEST_COMPLETED)).toEqual([
+        ecsLine({
+          level: 'info',
+          message: REQUEST_COMPLETED,
+          fields: {
+            url: { path },
+            http: {
+              request: ecsHttpRequest(),
+              response: { status_code: statusCode }
+            },
+            responseTime: expect.any(Number)
+          }
+        })
+      ])
     }
   )
 

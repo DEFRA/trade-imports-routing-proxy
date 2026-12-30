@@ -69,13 +69,10 @@ describe('#startServer', () => {
       expect(ecsLog.levelledMessages()).toEqual([
         { level: 'info', message: 'Checking 0 CA certificate configurations' },
         { level: 'info', message: 'Loaded 0 CA certificates' },
+        { level: 'info', message: 'Forwarding location to upstream' },
         {
           level: 'info',
-          message: 'Upstream internal URL not set, path not forwarded'
-        },
-        {
-          level: 'info',
-          message: 'Upstream internal URL not set, path not forwarded'
+          message: 'Forwarding unmatched paths to the default backend'
         },
         { level: 'info', message: SERVER_STARTED_MESSAGE },
         { level: 'info', message: SERVER_STOPPED_MESSAGE }

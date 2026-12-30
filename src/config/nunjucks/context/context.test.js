@@ -24,6 +24,11 @@ vi.mock(import('#/config/config.js'), async (importOriginal) => {
   }
 })
 
+const VITE_MANIFEST = `{
+  "application.js": "javascripts/application.js",
+  "stylesheets/application.scss": "stylesheets/application.css"
+}`
+
 describe('context and cache', () => {
   beforeEach(() => {
     mockReadFileSync.mockReset()
@@ -31,8 +36,6 @@ describe('context and cache', () => {
   })
 
   describe('#context', () => {
-    const mockRequest = { path: '/' }
-
     describe('When Vite manifest file read succeeds', () => {
       let contextImport
       let contextResult
@@ -42,40 +45,22 @@ describe('context and cache', () => {
       })
 
       beforeEach(() => {
-        mockReadFileSync.mockReturnValue(`{
-        "application.js": "javascripts/application.js",
-        "stylesheets/application.scss": "stylesheets/application.css"
-      }`)
+        mockReadFileSync.mockReturnValue(VITE_MANIFEST)
 
-        contextResult = contextImport.context(mockRequest)
+        contextResult = contextImport.context()
       })
 
-      test('Should provide expected context', () => {
-        expect(contextResult).toMatchObject({
-          assetPath: '/public/assets',
-          breadcrumbs: [],
-          getAssetPath: expect.any(Function),
-          navigation: [
-            {
-              current: true,
-              text: 'Home',
-              href: '/'
-            },
-            {
-              current: false,
-              text: 'About',
-              href: '/about'
-            }
-          ],
-          serviceName: 'trade-imports-routing-proxy',
-          serviceUrl: '/'
+      test('Should provide the asset path under /nginx-error-assets and the asset path lookup, and nothing else', () => {
+        expect(contextResult).toEqual({
+          assetPath: '/nginx-error-assets/assets',
+          getAssetPath: expect.any(Function)
         })
       })
 
       describe('With valid asset path', () => {
         test('Should provide expected asset path', () => {
           expect(contextResult.getAssetPath('application.js')).toBe(
-            '/public/application.js'
+            '/nginx-error-assets/application.js'
           )
         })
       })
@@ -83,7 +68,7 @@ describe('context and cache', () => {
       describe('With invalid asset path', () => {
         test('Should provide expected asset', () => {
           expect(contextResult.getAssetPath('an-image.png')).toBe(
-            '/public/an-image.png'
+            '/nginx-error-assets/an-image.png'
           )
         })
       })
@@ -100,7 +85,7 @@ describe('context and cache', () => {
       beforeEach(() => {
         mockReadFileSync.mockReturnValue(new Error('File not found'))
 
-        contextImport.context(mockRequest)
+        contextImport.context()
       })
 
       test('Should log that the Vite Manifest file is not available', () => {
@@ -128,9 +113,6 @@ describe('context and cache', () => {
   })
 
   describe('#context cache', () => {
-    const mockRequest = { path: '/' }
-    let contextResult
-
     describe('Vite manifest file cache', () => {
       let contextImport
 
@@ -139,12 +121,9 @@ describe('context and cache', () => {
       })
 
       beforeEach(() => {
-        mockReadFileSync.mockReturnValue(`{
-        "application.js": "javascripts/application.js",
-        "stylesheets/application.scss": "stylesheets/application.css"
-      }`)
+        mockReadFileSync.mockReturnValue(VITE_MANIFEST)
 
-        contextResult = contextImport.context(mockRequest)
+        contextImport.context()
       })
 
       test('Should read file', () => {
@@ -153,28 +132,6 @@ describe('context and cache', () => {
 
       test('Should use cache', () => {
         expect(mockReadFileSync).not.toHaveBeenCalled()
-      })
-
-      test('Should provide expected context', () => {
-        expect(contextResult).toMatchObject({
-          assetPath: '/public/assets',
-          breadcrumbs: [],
-          getAssetPath: expect.any(Function),
-          navigation: [
-            {
-              current: true,
-              text: 'Home',
-              href: '/'
-            },
-            {
-              current: false,
-              text: 'About',
-              href: '/about'
-            }
-          ],
-          serviceName: 'trade-imports-routing-proxy',
-          serviceUrl: '/'
-        })
       })
     })
   })

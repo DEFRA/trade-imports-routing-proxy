@@ -4,16 +4,27 @@
 [![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=DEFRA_trade-imports-routing-proxy&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=DEFRA_trade-imports-routing-proxy)
 [![Coverage](https://sonarcloud.io/api/project_badges/measure?project=DEFRA_trade-imports-routing-proxy&metric=coverage)](https://sonarcloud.io/summary/new_code?id=DEFRA_trade-imports-routing-proxy)
 
-The public entry point for the Import Notification Service (INS). It will serve the public INS URLs and forward each
-request to the INS service the path addresses. For now it forwards `/auth/next` and every path under it to the INS front
-door, and `/administration/next` and every path under it to INS administration, and serves the template's pages and
-`/health`. It signs no one in and holds no session.
+The public entry point for the Import Notification Service (INS). It routes each request to the INS service its path
+addresses, as CDP's nginx would route it from the same config, so that when CDP's nginx path routing is ready the config
+copies into the INS front door's tenant file nearly unchanged. It answers `/health` and its own error pages itself, and
+signs no one in and holds no session.
 
 Built from the Core Delivery Platform Node.js Frontend Template.
 
 - [Requirements](#requirements)
   - [Node.js](#nodejs)
-- [Forwarding](#forwarding)
+- [Routing](#routing)
+  - [The config file](#the-config-file)
+  - [How the config maps onto nginx](#how-the-config-maps-onto-nginx)
+  - [Adding a location](#adding-a-location)
+  - [Paths the proxy keeps](#paths-the-proxy-keeps)
+  - [Upstream addresses](#upstream-addresses)
+  - [Headers](#headers)
+  - [Start-up checks](#start-up-checks)
+  - [Checking forwarded headers in an environment](#checking-forwarded-headers-in-an-environment)
+  - [Where the proxy differs from nginx](#where-the-proxy-differs-from-nginx)
+  - [Credits](#credits)
+- [Proxy](#proxy)
 - [Local Development](#local-development)
   - [Setup](#setup)
   - [Development](#development)
@@ -25,7 +36,7 @@ Built from the Core Delivery Platform Node.js Frontend Template.
 - [Docker](#docker)
   - [Development image](#development-image)
   - [Production image](#production-image)
-  - [Docker Compose](#docker-compose)
+  - [With the INS services](#with-the-ins-services)
   - [Dependabot](#dependabot)
   - [SonarCloud](#sonarcloud)
 - [Licence](#licence)
@@ -44,34 +55,174 @@ cd trade-imports-routing-proxy
 nvm use
 ```
 
-## Forwarding
+## Routing
 
-Each forwarded path has its own setting, through [`@hapi/h2o2`](https://hapi.dev/module/h2o2/). With the setting unset,
-that path is not forwarded and answers 404. The forwarded paths live in `src/server/routes/forwarding/index.js`.
+### The config file
 
-| Path and every path under it | Setting                                         | Forwarded as                                                          |
-| ---------------------------- | ----------------------------------------------- | --------------------------------------------------------------------- |
-| `/auth/next`                 | `TRADE_IMPORTS_INS_FRONTEND_INTERNAL_URL`       | The same path                                                         |
-| `/administration/next`       | `TRADE_IMPORTS_INS_ADMINISTRATION_INTERNAL_URL` | Without `/administration`, with `X-Forwarded-Prefix: /administration` |
+The routing for each environment is one committed file, `cdp-nginx/<environment>/trade-imports-ins-frontend.json`. Its
+content is the `"nginx"` block of a [CDP tenant file](https://github.com/DEFRA/cdp-tenant-config), so it copies across
+to the INS front door's tenant file as it is. The proxy reads the file once, at start-up, for the environment CDP sets in
+`ENVIRONMENT` (`local` when it is unset, as on the workspace stack and in the tests).
 
-- The request's method, query, body and cookies go through unchanged, including cookies whose names this service
-  also uses, such as `crumb`. `X-Forwarded-For`, `-Port`, `-Proto` and `-Host` are added.
-- The response's status, headers and `Set-Cookie` come back unchanged. This service adds no content security policy and
-  sets no `crumb` cookie on them, and does not check a crumb on a forwarded POST: the service it forwards to does its
-  own.
-- When the service a path is forwarded to does not answer, the request gets this service's 502 error page.
+```json
+{
+  "nginx": {
+    "additional_paths": [],
+    "additional_locations": [
+      {
+        "location_path": "/administration",
+        "location_upstream": "trade-imports-ins-administration",
+        "nginx_location_options": [
+          "proxy_set_header Host trade-imports-ins-administration.dev.cdp-int.defra.cloud",
+          "proxy_set_header X-Forwarded-Prefix /administration",
+          "proxy_set_header X-Forwarded-For $remote_addr",
+          "proxy_set_header X-Forwarded-Proto $scheme",
+          "proxy_set_header X-Forwarded-Host $http_host"
+        ]
+      }
+    ],
+    "server_options": [],
+    "vanity_urls": [],
+    "block_direct_vpn_access": false,
+    "json_errors": false
+  }
+}
+```
+
+With this file, `/auth/next/sign-in` reaches the INS front door as `/auth/next/sign-in`, and
+`/administration/next/session` reaches INS administration as `/next/session` with `X-Forwarded-Prefix: /administration`.
+
+| Environment                                                | What the file routes                                                                                                                                                             |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `local`, `dev`, `test`                                     | Every path to the INS front door, except `/administration/...` to INS administration. `local` sets no `Host` for the location, so INS administration gets its own address's host |
+| `perf-test`, `ext-test`, `prod`, `infra-dev`, `management` | Nothing: `no_default_backend: true` and no locations, so every path but the proxy's own gets the not-found page, until INS goes live there                                       |
+
+### How the config maps onto nginx
+
+| nginx config                    | What the proxy does                                                                                                                                                                                                                                                                                          |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The file name, `<service>.json` | The default backend: the service every path no location matches goes to, with its path and query unchanged                                                                                                                                                                                                   |
+| `no_default_backend: true`      | No default backend: a path no location matches gets the GOV.UK not-found page with a 404                                                                                                                                                                                                                     |
+| `location_path`                 | Matches `<location_path>/...` and strips `<location_path>`, so `/administration/next` arrives as `/next` and `/administration/` as `/`. A bare `<location_path>` gets a 301 to `<location_path>/`. `<location_path>foo` goes to the default backend. A longer location wins over a shorter one it sits under |
+| `location_upstream`             | The service the location forwards to (see [Upstream addresses](#upstream-addresses))                                                                                                                                                                                                                         |
+| `nginx_location_options`        | Only `proxy_set_header <name> <value>` and `proxy_read_timeout <time>`. A value is literal text, or exactly one of `$remote_addr`, `$scheme` and `$http_host`. Anything else stops start-up                                                                                                                  |
+| `proxy_read_timeout`            | The location's upstream timeout: a whole number with `ms`, `s`, `m` or `h`, or none for seconds. Without it, 180 seconds. A timeout answers the problem page with a 504                                                                                                                                      |
+| Every other key                 | `additional_paths`, `server_options` and `vanity_urls` must be empty or null; `block_direct_vpn_access` and `json_errors` false or left out; `rate_limit_zone` and `rate_limit_burst` null or left out. A key cdp-tenant-config does not know stops start-up                                                 |
+
+Each option line is read as nginx reads a directive: arguments are split on any run of spaces or tabs, and a `"..."` or
+`'...'` argument is one argument without its quotes (`\"` and `\'` inside stand for the quote). So
+`proxy_set_header X-Forwarded-For   $remote_addr` reads the same as with one space, and
+`proxy_set_header Accept-Encoding ""` sets an empty value, which, as in nginx, means the header is not sent. A line needs
+no closing `;`, as in a tenant file.
+
+### Adding a location
+
+Add an entry to `additional_locations` in each environment's file that should have it, and set the location's
+`UPSTREAM_<SERVICE>_URL` on the workspace stack (see [Upstream addresses](#upstream-addresses)). No code changes. The
+service behind the location must build its links, redirects and assets from `X-Forwarded-Prefix`, so give the location
+the same five `proxy_set_header` lines as `/administration`, with its own `Host` and prefix: the proxy rewrites no
+`Location`, cookie path or body, as nginx does not unless a location asks it to.
+
+### Paths the proxy keeps
+
+These never reach an upstream, matched as nginx matches a prefix location:
+
+| Path                                                    | Answer                                                                                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `/upload-and-scan` and anything starting with it        | The not-found page with a 404                                                                                        |
+| `/problem-with-service.html`, `/service-not-found.html` | The not-found page with a 404                                                                                        |
+| `/nginx-error-assets/...`                               | The proxy's own error-page assets for a GET or HEAD of a known file; the not-found page with a 404 for anything else |
+| `GET /health`                                           | `200` with `{ "message": "success" }`, for CDP's health check                                                        |
+
+`/nginx-error-assets` without the slash, `/health/...` and any other method on `/health` follow the routing. A
+`location_path` under any of these, or `/health` itself, stops start-up.
+
+### Upstream addresses
+
+Each service is reached at `https://<service>.<ENVIRONMENT>.cdp-int.defra.cloud`, the default backend included. The
+environment variable `UPSTREAM_<SERVICE>_URL` overrides it, with the service name in capitals and hyphens as
+underscores: `UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL` and `UPSTREAM_TRADE_IMPORTS_INS_ADMINISTRATION_URL`. `local` has
+no `cdp-int` host, so there every service needs its override or start-up stops. The workspace stack and the tests set
+them; set them for `npm run dev`, `npm start` and `docker run` too (see [Local Development](#local-development)).
+
+### Headers
+
+- The request's method, path remainder, query, body and cookies go through unchanged, as do `x-cdp-request-id`,
+  `Origin`, `Sec-Fetch-*` and `Accept`.
+- A location sets each header its `proxy_set_header` lines set, replacing any value the browser sent, and sends no
+  header whose value is empty.
+- The default backend gets `Host` set to its own address's host, `X-Forwarded-Host` set to the browser's `Host`, and
+  `X-Forwarded-For` and `X-Forwarded-Proto` set to the client's address and scheme.
+- A browser's `X-Forwarded-Prefix` and `X-Forwarded-Port` are dropped wherever a location's options do not set them.
+- `$remote_addr` and `$scheme` come from the furthest hop the proxy trusts. `ROUTING_TRUSTED_HOPS` (default 1) is how
+  many hops to trust, the connection counting as the first: behind one trusted hop, the client is the last
+  `X-Forwarded-For` entry and the scheme the last `X-Forwarded-Proto` entry. With no forwarded headers, they are the
+  connection's own address and scheme.
+- The response's status, headers, `Location` and `Set-Cookie` come back unchanged. The proxy adds no security headers to
+  a forwarded response.
+
+### Start-up checks
+
+The proxy refuses to start, logging one error line, `Server failed to start`, with the check that failed in
+`event.reason` and where it failed in `tenant.message`, when:
+
+- the environment's folder is missing, or holds no `.json` file or more than one
+- the file is not JSON, holds a key the tenant model does not know, or a value of the wrong type
+- a key the proxy does not support is set
+- an option is not `proxy_set_header` or `proxy_read_timeout`, is malformed, uses an unsupported variable, or sets one
+  header or the timeout twice
+- a `location_path` does not start with `/`, ends with `/`, is `/` alone, holds anything but letters, digits, `-`, `_`
+  and `/`, is `/health` or sits under a path the proxy keeps, or matches another ignoring case
+- a `location_upstream`, or the file name, is not a CDP service name
+- an `UPSTREAM_<SERVICE>_URL` is not an absolute `http` or `https` URL, or is missing in `local`
+
+### Checking forwarded headers in an environment
+
+At `LOG_LEVEL=debug` the proxy writes one `Request forwarded` line for each request it forwards. Its `tenant.message`
+holds the upstream service, the `X-Forwarded-Proto` sent, whether an `X-Forwarded-For` was set, and how many entries
+the inbound `X-Forwarded-For` held. It never holds an address. The hop count says whether `ROUTING_TRUSTED_HOPS` is
+right for the environment. The line is off at the default `info` level.
+
+### Where the proxy differs from nginx
+
+nginx's `location /` sets only `Host $http_host` and `X-cdp-request-id`, and passes every other browser header through.
+The proxy differs on purpose in these ways. None changes what a service behind it must do after the changeover:
+
+- The default backend gets its own `cdp-int` host as `Host`, not the browser's, and also gets `X-Forwarded-Host`,
+  `X-Forwarded-For` and `X-Forwarded-Proto`.
+- A browser's `X-Forwarded-Prefix` and `X-Forwarded-Port` are dropped wherever a location's options do not set them, so
+  no service may rely on them being dropped.
+- `/upload-and-scan` gets a 404; nginx forwards it to cdp-uploader.
+- `/nginx-error-assets/` serves the proxy's own error-page assets, and answers any method but GET and HEAD with a 404
+  where nginx answers 405.
+- `/health` is answered by the proxy; nginx would send it to the default backend.
+- The 301 for a bare `location_path` has a root-relative `Location` (`/administration/?q=1`); nginx's is absolute.
+  Browsers treat both the same.
+- A 504 gets the problem page; nginx has no error page for a 504.
+- A `location_path` may hold only letters, digits, `-` and `_` between its slashes, which is stricter than nginx.
+- Two `proxy_set_header` lines for one header in one location stop start-up; nginx would send both.
+
+### Credits
+
+The option-line reader is written to nginx's own tokenising rules, as the lexer of
+[nginxinc/crossplane](https://github.com/nginxinc/crossplane/blob/16de93a158661719f002c5f53711926176cedbc7/crossplane/lexer.py),
+the parser CDP's tooling uses, applies them. Its test cases include the option lines of real tenants in
+[DEFRA/cdp-tenant-config](https://github.com/DEFRA/cdp-tenant-config). The routing tests load fixtures from
+[DEFRA/cdp-nginx-upstreams](https://github.com/DEFRA/cdp-nginx-upstreams); `test-helpers/fixtures/README.md` names each
+fixture's source and commit. The trusted-hop address comes from [jshttp/proxy-addr](https://github.com/jshttp/proxy-addr).
 
 ## Proxy
 
 We are using forward-proxy which is set up by default. Services are automatically configured with the proxy environment variables when deployed.
 
-Node.js 24 uses these variables to route outbound HTTP(S) requests through the proxy:
+Node.js uses these variables to route outbound HTTP(S) requests made through its global agents and `fetch` through the
+proxy:
 
 NODE_USE_ENV_PROXY=1
 HTTPS_PROXY=...
 NO_PROXY=...
 
-No additional proxy configuration is required in the service.
+Forwarded requests go through `@hapi/h2o2`'s own HTTP and HTTPS agents rather than Node's global ones.
 
 ## Local Development
 
@@ -93,15 +244,26 @@ npm run git:hooks
 
 ### Development
 
+The proxy reads the `local` routing unless `ENVIRONMENT` says otherwise, and `local` needs an address for each upstream.
+Put them in a `.env` file at the repo root, which `npm run dev` reads:
+
+```bash
+UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL=http://localhost:3002
+UPSTREAM_TRADE_IMPORTS_INS_ADMINISTRATION_URL=http://localhost:3005
+```
+
 To run the application in `development` mode run:
 
 ```bash
 npm run dev
 ```
 
+Or set `ENVIRONMENT=dev` instead, to try the derived `cdp-int` addresses.
+
 ### Production
 
-To mimic the application running in `production` mode locally run:
+To mimic the application running in `production` mode locally, export the two `UPSTREAM_..._URL` variables above, or
+`ENVIRONMENT=dev`, and run:
 
 ```bash
 npm start
@@ -154,7 +316,10 @@ docker build --target development --no-cache --tag trade-imports-routing-proxy:d
 Run:
 
 ```bash
-docker run -p 3000:3000 trade-imports-routing-proxy:development
+docker run -p 3000:3000 \
+  -e UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL=http://host.docker.internal:3002 \
+  -e UPSTREAM_TRADE_IMPORTS_INS_ADMINISTRATION_URL=http://host.docker.internal:3005 \
+  trade-imports-routing-proxy:development
 ```
 
 ### Production image
@@ -168,21 +333,16 @@ docker build --no-cache --tag trade-imports-routing-proxy .
 Run:
 
 ```bash
-docker run -p 3000:3000 trade-imports-routing-proxy
+docker run -p 3000:3000 \
+  -e UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL=http://host.docker.internal:3002 \
+  -e UPSTREAM_TRADE_IMPORTS_INS_ADMINISTRATION_URL=http://host.docker.internal:3005 \
+  trade-imports-routing-proxy
 ```
 
-### Docker Compose
+### With the INS services
 
-A local environment with:
-
-- Floci (replacing Localstack) for AWS services (S3, SQS)
-- MongoDB
-- This service
-- A commented out backend example.
-
-```bash
-docker compose up --build -d
-```
+The workspace stack in [DEFRA/trade-imports-workspace](https://github.com/DEFRA/trade-imports-workspace) runs the proxy
+with the INS services behind it and sets its `UPSTREAM_..._URL` overrides.
 
 ### Dependabot
 

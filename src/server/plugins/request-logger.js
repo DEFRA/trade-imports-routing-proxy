@@ -6,10 +6,8 @@ import { config } from '#/config/config.js'
 
 const tracingHeader = config.get('tracing.header')
 
-const pathToIgnore = (_, request) =>
-  request.path.startsWith('/public') ||
-  request.path === '/health' ||
-  request.path === '/favicon.ico'
+const isHealthCheck = (_, request) =>
+  request.method === 'get' && request.path === '/health'
 
 const traceFieldsOf = (request) => {
   const traceId = request.headers[tracingHeader]
@@ -44,7 +42,7 @@ export const requestLogger = {
   },
   options: {
     instance: createLogger(),
-    ignoreFunc: pathToIgnore,
+    ignoreFunc: isHealthCheck,
     logEvents: ['response', 'request-error'],
     getChildBindings: () => ({}),
     customRequestCompleteMessage: () => 'Request completed',

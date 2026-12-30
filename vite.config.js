@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import { NodePackageImporter } from 'sass-embedded'
 
 export default defineConfig({
-  base: '/public',
+  base: '/nginx-error-assets',
   build: {
     outDir: '.public',
     manifest: true,
@@ -24,7 +24,6 @@ export default defineConfig({
           'node_modules',
           'src/client/stylesheets',
           'src/server',
-          'src/server/common/components',
           'src/server/common/templates/partials'
         ],
         quietDeps: true,

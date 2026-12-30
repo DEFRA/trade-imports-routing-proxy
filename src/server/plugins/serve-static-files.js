@@ -1,10 +1,12 @@
+import Boom from '@hapi/boom'
+
 import { config } from '#/config/config.js'
-import { statusCodes } from '../common/constants/status-codes.js'
 
 export const serveStaticFiles = {
   plugin: {
     name: 'staticFiles',
     register(server) {
+      const assetFilesPath = `${config.get('assetPath')}/{param*}`
       server.route([
         {
           options: {
@@ -15,26 +17,21 @@ export const serveStaticFiles = {
             }
           },
           method: 'GET',
-          path: '/favicon.ico',
-          handler(_request, h) {
-            return h.response().code(statusCodes.noContent).type('image/x-icon')
-          }
-        },
-        {
-          options: {
-            auth: false,
-            cache: {
-              expiresIn: config.get('staticCacheTimeout'),
-              privacy: 'private'
-            }
-          },
-          method: 'GET',
-          path: `${config.get('assetPath')}/{param*}`,
+          path: assetFilesPath,
           handler: {
             directory: {
               path: '.',
-              redirectToSlash: true
+              index: false,
+              listing: false
             }
+          }
+        },
+        {
+          options: { auth: false },
+          method: '*',
+          path: assetFilesPath,
+          handler() {
+            throw Boom.notFound()
           }
         }
       ])
