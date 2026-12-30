@@ -1,22 +1,6 @@
 import { statusCodes } from '../constants/status-codes.js'
 import { responseStatusFields } from './logging/log-fields.js'
 
-const serviceNotFoundPage = {
-  pageTitle: 'Service Not Found',
-  serviceName: 'Service Not Found',
-  heading: 'Sorry, this service is not found',
-  paragraphs: [
-    'If you typed the web address, check it is correct.',
-    'If you pasted the web address, check you copied the entire address.'
-  ]
-}
-
-const problemWithServicePage = {
-  pageTitle: 'Sorry, there is a problem with the service',
-  heading: 'Sorry, there is a problem with the service',
-  paragraphs: ['Try again later.']
-}
-
 const otherErrorMessage = (statusCode) => {
   switch (statusCode) {
     case statusCodes.forbidden:
@@ -33,10 +17,22 @@ const otherErrorMessage = (statusCode) => {
 function errorPageContent(statusCode) {
   switch (statusCode) {
     case statusCodes.notFound:
-      return serviceNotFoundPage
+      return {
+        pageTitle: 'Service Not Found',
+        serviceName: 'Service Not Found',
+        heading: 'Sorry, this service is not found',
+        paragraphs: [
+          'If you typed the web address, check it is correct.',
+          'If you pasted the web address, check you copied the entire address.'
+        ]
+      }
     case statusCodes.badGateway:
     case statusCodes.gatewayTimeout:
-      return problemWithServicePage
+      return {
+        pageTitle: 'Sorry, there is a problem with the service',
+        heading: 'Sorry, there is a problem with the service',
+        paragraphs: ['Try again later.']
+      }
     default: {
       const message = otherErrorMessage(statusCode)
       return { pageTitle: message, heading: statusCode, paragraphs: [message] }

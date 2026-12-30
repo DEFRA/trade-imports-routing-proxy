@@ -145,10 +145,13 @@ describe('#catchAll', () => {
   test('Should answer a failure in the proxy itself with the generic page and log one whole error line with the trace id, the request fields, the status and the error', async () => {
     expect(await pageFor(statusCodes.internalServerError)).toEqual({
       statusCode: statusCodes.internalServerError,
-      page: expect.objectContaining({
+      page: {
+        title: 'Something went wrong',
+        serviceName: '',
         heading: String(statusCodes.internalServerError),
-        paragraphs: ['Something went wrong']
-      })
+        paragraphs: ['Something went wrong'],
+        footerLinks: govukFooterLinks
+      }
     })
     expect(ecsLog.linesWithMessage('Request failed')).toEqual([
       ecsLine({

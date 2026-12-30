@@ -18,7 +18,15 @@ const forwardedHeadersOf = ({ headers }) =>
 const pathsReceived = (upstream) =>
   upstream.received.map(({ path, search }) => `${path}${search}`)
 
-const answerWithRedirectAndCookies = (_request, h) =>
+const pathsReceivedByService = (routing) =>
+  Object.fromEntries(
+    Object.entries(routing.upstreams).map(([service, upstream]) => [
+      service,
+      pathsReceived(upstream)
+    ])
+  )
+
+const answerAsASignInRedirect = (_request, h) =>
   h
     .response()
     .code(statusCodes.redirectFound)
@@ -35,7 +43,7 @@ const receivedByEvery = (routing) =>
 describe('#forwarding with the committed local routing', () => {
   const routing = useRoutedProxy({
     upstreams: {
-      [INS_FRONTEND]: { answer: answerWithRedirectAndCookies },
+      [INS_FRONTEND]: { answer: answerAsASignInRedirect },
       [INS_ADMINISTRATION]: {}
     }
   })
@@ -54,14 +62,14 @@ describe('#forwarding with the committed local routing', () => {
     async (url) => {
       await routing.proxy.inject({ method: 'GET', url })
 
-      expect({
-        insFrontend: pathsReceived(routing.upstreams[INS_FRONTEND]),
-        insAdministration: pathsReceived(routing.upstreams[INS_ADMINISTRATION])
-      }).toEqual({ insFrontend: [url], insAdministration: [] })
+      expect(pathsReceivedByService(routing)).toEqual({
+        [INS_FRONTEND]: [url],
+        [INS_ADMINISTRATION]: []
+      })
     }
   )
 
-  test('Should forward a POST to /health to ins-frontend, the proxy answering only GET /health', async () => {
+  test('Should forward a POST to /health to ins-frontend', async () => {
     await routing.proxy.inject({ method: 'POST', url: '/health' })
 
     expect(pathsReceived(routing.upstreams[INS_FRONTEND])).toEqual(['/health'])
@@ -173,10 +181,10 @@ describe('#forwarding with the committed local routing', () => {
       url: '/administration/../auth/next'
     })
 
-    expect({
-      insFrontend: pathsReceived(routing.upstreams[INS_FRONTEND]),
-      insAdministration: pathsReceived(routing.upstreams[INS_ADMINISTRATION])
-    }).toEqual({ insFrontend: ['/auth/next'], insAdministration: [] })
+    expect(pathsReceivedByService(routing)).toEqual({
+      [INS_FRONTEND]: ['/auth/next'],
+      [INS_ADMINISTRATION]: []
+    })
   })
 
   test('Should resolve dot segments before routing, so /auth/next/../../administration/x reaches ins-administration as /x', async () => {
@@ -185,10 +193,10 @@ describe('#forwarding with the committed local routing', () => {
       url: '/auth/next/../../administration/x'
     })
 
-    expect({
-      insFrontend: pathsReceived(routing.upstreams[INS_FRONTEND]),
-      insAdministration: pathsReceived(routing.upstreams[INS_ADMINISTRATION])
-    }).toEqual({ insFrontend: [], insAdministration: ['/x'] })
+    expect(pathsReceivedByService(routing)).toEqual({
+      [INS_FRONTEND]: [],
+      [INS_ADMINISTRATION]: ['/x']
+    })
   })
 
   test.each([
@@ -200,10 +208,10 @@ describe('#forwarding with the committed local routing', () => {
     async (url, upstreamPath) => {
       await routing.proxy.inject({ method: 'GET', url })
 
-      expect({
-        insFrontend: pathsReceived(routing.upstreams[INS_FRONTEND]),
-        insAdministration: pathsReceived(routing.upstreams[INS_ADMINISTRATION])
-      }).toEqual({ insFrontend: [], insAdministration: [upstreamPath] })
+      expect(pathsReceivedByService(routing)).toEqual({
+        [INS_FRONTEND]: [],
+        [INS_ADMINISTRATION]: [upstreamPath]
+      })
     }
   )
 
@@ -273,7 +281,10 @@ describe('#forwarding with the committed local routing', () => {
         cacheControl: response.headers['cache-control'],
         strictTransportSecurity:
           response.headers['strict-transport-security'] ?? 'not sent',
-        xFrameOptions: response.headers['x-frame-options'] ?? 'not sent'
+        xFrameOptions: response.headers['x-frame-options'] ?? 'not sent',
+        xContentTypeOptions:
+          response.headers['x-content-type-options'] ?? 'not sent',
+        xXssProtection: response.headers['x-xss-protection'] ?? 'not sent'
       }
     }).toEqual({
       received: {
@@ -292,7 +303,9 @@ describe('#forwarding with the committed local routing', () => {
         ],
         cacheControl: 'no-store, max-age=0',
         strictTransportSecurity: 'not sent',
-        xFrameOptions: 'not sent'
+        xFrameOptions: 'not sent',
+        xContentTypeOptions: 'not sent',
+        xXssProtection: 'not sent'
       }
     })
   })
@@ -317,14 +330,7 @@ describe('#forwarding with more locations in the file', () => {
       await routing.proxy.inject({ method: 'GET', url })
     }
 
-    expect(
-      Object.fromEntries(
-        Object.entries(routing.upstreams).map(([service, upstream]) => [
-          service,
-          pathsReceived(upstream)
-        ])
-      )
-    ).toEqual({
+    expect(pathsReceivedByService(routing)).toEqual({
       [INS_FRONTEND]: ['/other'],
       'parent-service': ['/start'],
       'child-service': ['/users']

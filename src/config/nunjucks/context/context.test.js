@@ -70,7 +70,7 @@ describe('#context in production', () => {
 })
 
 describe('#context outside production', () => {
-  test('Should give an asset its own path under /nginx-error-assets, reading no manifest', async () => {
+  test("Should give an asset its own path under /nginx-error-assets, not the manifest's hashed path", async () => {
     vi.resetModules()
     const context = await importContextFor({
       root: await rootWithManifest(JSON.stringify(HASHED_MANIFEST)),

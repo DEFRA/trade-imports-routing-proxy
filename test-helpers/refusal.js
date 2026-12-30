@@ -4,18 +4,18 @@ const refusalFrom = (error) => ({
 })
 
 /**
- * Runs `read` and reports how it refused, so a test can compare the whole
- * refusal in one assertion.
+ * Runs `refusingCall` and reports how it refused, so a test can compare the
+ * whole refusal in one assertion.
  *
- * @param {() => unknown} read - a check that throws, or rejects, with an error
- *   carrying `reason` and `details`
+ * @param {() => unknown} refusingCall - a call that throws, or rejects, with
+ *   an error carrying `reason` and `details`
  * @returns {{ reason: string, details: object } | 'not refused' | Promise<{ reason: string, details: object } | 'not refused'>}
  *   the error's reason and details, or `'not refused'`; a promise of either
- *   when `read` returns a promise
+ *   when `refusingCall` returns a promise
  */
-export const refusalOf = (read) => {
+export const refusalOf = (refusingCall) => {
   try {
-    const result = read()
+    const result = refusingCall()
     return result instanceof Promise
       ? result.then(() => 'not refused', refusalFrom)
       : 'not refused'

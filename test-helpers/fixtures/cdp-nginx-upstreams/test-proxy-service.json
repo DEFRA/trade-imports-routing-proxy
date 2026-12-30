@@ -1,25 +1,25 @@
 {
-  "zone": "public",
-  "nginx": {
-    "no_default_backend": true,
-    "additional_locations": [
-      {
-        "location_path": "/test-service",
-        "location_upstream": "test-service",
-        "nginx_location_options": [
-          "proxy_set_header Host test-service.prod.cdp-int.defra.cloud",
-          "proxy_set_header X-Forwarded-Prefix /manage-recycling-obligations",
-          "proxy_set_header X-Forwarded-For   $remote_addr",
-          "proxy_set_header X-Forwarded-Proto $scheme",
-          "proxy_set_header X-Forwarded-Host  $http_host"
+    "zone": "public",
+    "nginx": {
+        "no_default_backend": true,
+        "additional_locations": [
+            {
+                "location_path": "/test-service",
+                "location_upstream": "test-service",
+                "nginx_location_options": [
+                    "proxy_set_header Host test-service.prod.cdp-int.defra.cloud",
+                    "proxy_set_header X-Forwarded-Prefix /manage-recycling-obligations",
+                    "proxy_set_header X-Forwarded-For   $remote_addr",
+                    "proxy_set_header X-Forwarded-Proto $scheme",
+                    "proxy_set_header X-Forwarded-Host  $http_host"
+                ]
+            }
+        ],
+        "vanity_urls": [
+            {
+                "domain_delegated":true,
+                "domain_name": "test-my-proxy-service.service.gov.uk"
+            }
         ]
-      }
-    ],
-    "vanity_urls": [
-      {
-        "domain_delegated": true,
-        "domain_name": "test-my-proxy-service.service.gov.uk"
-      }
-    ]
-  }
+    }
 }
