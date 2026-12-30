@@ -13,10 +13,12 @@ const refuseLine = (reason, line) => {
   throw new RoutingConfigError(reason, { line })
 }
 
+const refuseBadOption = (line) => refuseLine('bad option', line)
+
 const escapedCharacter = (line, index) => {
   const next = line[index + 1]
   if (next === undefined) {
-    refuseLine('bad option', line)
+    refuseBadOption(line)
   }
   return UNESCAPED[next] ?? `\\${next}`
 }
@@ -37,7 +39,7 @@ const readQuotedArgument = (line, openingIndex) => {
   const followedByBlankOrEnd =
     line[index + 1] === undefined || isBlank(line[index + 1])
   if (index >= line.length || !followedByBlankOrEnd) {
-    refuseLine('bad option', line)
+    refuseBadOption(line)
   }
   return { text, nextIndex: index + 1 }
 }
@@ -45,7 +47,7 @@ const readQuotedArgument = (line, openingIndex) => {
 const bracedVariableEnd = (line, openingIndex) => {
   const closingIndex = line.indexOf('}', openingIndex)
   if (closingIndex === -1) {
-    refuseLine('bad option', line)
+    refuseBadOption(line)
   }
   return closingIndex + 1
 }
@@ -62,7 +64,7 @@ const readBareArgument = (line, startIndex) => {
       continue
     }
     if (character === ';' || character === '{' || character === '}') {
-      refuseLine('bad option', line)
+      refuseBadOption(line)
     }
     if (character === '\\') {
       text += escapedCharacter(line, index)
@@ -97,7 +99,7 @@ export const directiveArguments = (line) => {
       continue
     }
     if (character === '#') {
-      refuseLine('bad option', line)
+      refuseBadOption(line)
     }
     const { text, nextIndex } =
       character === '"' || character === "'"
@@ -107,14 +109,14 @@ export const directiveArguments = (line) => {
     index = nextIndex
   }
   if (words.length === 0) {
-    refuseLine('bad option', line)
+    refuseBadOption(line)
   }
   return words
 }
 
 const headerValueOf = (value, line) => {
   if (!HTTP_HEADER_VALUE.test(value)) {
-    refuseLine('bad option', line)
+    refuseBadOption(line)
   }
   if (!value.includes('$')) {
     return { literal: value }
@@ -129,7 +131,7 @@ const headerValueOf = (value, line) => {
 const headerDirectiveOf = (args, line) => {
   const [name, value] = args
   if (args.length !== 2 || !HTTP_HEADER_NAME.test(name)) {
-    refuseLine('bad option', line)
+    refuseBadOption(line)
   }
   return { name: name.toLowerCase(), value: headerValueOf(value, line) }
 }
@@ -137,7 +139,7 @@ const headerDirectiveOf = (args, line) => {
 const readTimeoutMsOf = (args, line) => {
   const match = args.length === 1 && TIME_WITH_UNIT.exec(args[0])
   if (!match) {
-    refuseLine('bad option', line)
+    refuseBadOption(line)
   }
   const [, amount, unit = 's'] = match
   return Number(amount) * MILLISECONDS_PER_UNIT[unit]
@@ -164,7 +166,7 @@ const addReadTimeout = (options, readTimeoutMs, line) => {
  * @param {string[]} lines - the option lines, as in the tenant file
  * @returns {{
  *   headers: Array<{ name: string, value: { literal: string } | { variable: string } }>,
- *   readTimeoutMs: number | undefined
+ *   readTimeoutMs?: number
  * }} each header to set, its name in lower case and its value literal text
  *   (empty for a header not sent) or one of `remote_addr`, `scheme` and
  *   `http_host`; and the read timeout in milliseconds, when set
@@ -173,7 +175,7 @@ const addReadTimeout = (options, readTimeoutMs, line) => {
  *   variable, or a header or timeout set twice
  */
 export const readLocationOptions = (lines) => {
-  const options = { headers: [], readTimeoutMs: undefined }
+  const options = { headers: [] }
   for (const line of lines) {
     const [directive, ...args] = directiveArguments(line)
     if (directive === 'proxy_set_header') {
