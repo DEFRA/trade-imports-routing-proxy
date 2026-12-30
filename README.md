@@ -121,7 +121,7 @@ no closing `;`, as in a tenant file.
 Add an entry to `additional_locations` in each environment's file that should have it, and set the location's
 `UPSTREAM_<SERVICE>_URL` on the workspace stack (see [Upstream addresses](#upstream-addresses)). No code changes. The
 service behind the location must build its links, redirects and assets from `X-Forwarded-Prefix`, so give the location
-the same `proxy_set_header` lines as `/administration` in that environment's file, with its own `Host` and prefix: the proxy rewrites no
+the same `proxy_set_header` lines as `/administration` in that environment's file, with its own prefix, and its own `Host` where that file sets one: the proxy rewrites no
 `Location`, cookie path or body, as nginx does not unless a location asks it to.
 
 ### Paths the proxy keeps

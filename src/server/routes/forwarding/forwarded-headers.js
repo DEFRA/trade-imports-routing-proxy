@@ -2,10 +2,9 @@ import { tenantFields } from '#/server/common/helpers/logging/log-fields.js'
 import { inboundForwardedForCount, trustedClient } from './trusted-client.js'
 
 const variableValueOf = {
-  remote_addr: (request, trustedHops) =>
-    trustedClient(request, trustedHops).address,
-  scheme: (request, trustedHops) => trustedClient(request, trustedHops).scheme,
-  http_host: (request) => request.headers.host ?? ''
+  remote_addr: ({ client }) => client().address,
+  scheme: ({ client }) => client().scheme,
+  http_host: ({ request }) => request.headers.host ?? ''
 }
 
 /** The nginx variables a header value may name, each without its `$`. */
@@ -21,13 +20,16 @@ export const defaultBackendHeaders = [
   { name: 'x-forwarded-proto', value: { variable: 'scheme' } }
 ]
 
-const headerValuesOf = (request, headers, trustedHops) =>
-  headers.map(({ name, value }) => [
+const headerValuesOf = (request, headers, trustedHops) => {
+  let trusted
+  const client = () => (trusted ??= trustedClient(request, trustedHops))
+  return headers.map(({ name, value }) => [
     name,
     'literal' in value
       ? value.literal
-      : variableValueOf[value.variable](request, trustedHops)
+      : variableValueOf[value.variable]({ request, client })
   ])
+}
 
 const headersToSetAndRemove = (request, headers, trustedHops) => {
   const browserHeadersRemovedUnlessSet = [
