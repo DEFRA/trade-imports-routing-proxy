@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -12,14 +12,21 @@ import {
   unansweredAddress
 } from './recording-upstream.js'
 
-/** The default backend's service in the committed routing. */
 export const INS_FRONTEND = 'trade-imports-ins-frontend'
 
-/** The `/administration` location's service in the committed routing. */
 export const INS_ADMINISTRATION = 'trade-imports-ins-administration'
 
+const createdConfigRoots = []
+
+afterAll(async () => {
+  for (const configRoot of createdConfigRoots.splice(0)) {
+    await rm(configRoot, { recursive: true, force: true })
+  }
+})
+
 /**
- * Writes files into a new temporary folder laid out as `cdp-nginx/`.
+ * Writes files into a new temporary folder laid out as `cdp-nginx/`, removed
+ * once the test file's tests have run.
  *
  * @param {Record<string, object | string>} files - each file's path under the
  *   folder, such as `local/trade-imports-ins-frontend.json`, and its content:
@@ -28,6 +35,7 @@ export const INS_ADMINISTRATION = 'trade-imports-ins-administration'
  */
 export const routingConfigFolder = async (files) => {
   const configRoot = await mkdtemp(path.join(tmpdir(), 'cdp-nginx-'))
+  createdConfigRoots.push(configRoot)
   for (const [filePath, content] of Object.entries(files)) {
     const fullPath = path.join(configRoot, filePath)
     await mkdir(path.dirname(fullPath), { recursive: true })
@@ -117,29 +125,24 @@ export const createProxyWith = async (settings) => {
   }
 }
 
-/**
- * Builds and initialises the proxy from one `"nginx"` object, written to a
- * temporary `<environment>/trade-imports-ins-frontend.json`.
- *
- * @param {object} nginx - the tenant file's `"nginx"` object
- * @param {Omit<Parameters<typeof useRoutingSettings>[0], 'configRoot'>} [settings]
- * @returns {Promise<import('@hapi/hapi').Server>} the initialised server
- */
-export const createProxyRoutedBy = async (nginx, settings = {}) => {
-  const environment = settings.environment ?? 'local'
-  const configRoot = await routingConfigFolder({
-    [`${environment}/${INS_FRONTEND}.json`]: { nginx }
-  })
-  return createProxyWith({ ...settings, environment, configRoot })
+const configRootFor = ({ nginx, files, environment = 'local' }) => {
+  if (nginx) {
+    return routingConfigFolder({
+      [`${environment}/${INS_FRONTEND}.json`]: { nginx }
+    })
+  }
+  return files ? routingConfigFolder(files) : undefined
 }
 
-const proxyRoutedBy = async ({ nginx, files, ...settings }) => {
-  if (nginx) {
-    return createProxyRoutedBy(nginx, settings)
-  }
-  const configRoot = files ? await routingConfigFolder(files) : undefined
-  return createProxyWith({ ...settings, configRoot })
-}
+const proxyRoutedBy = async ({ nginx, files, ...settings }) =>
+  createProxyWith({
+    ...settings,
+    configRoot: await configRootFor({
+      nginx,
+      files,
+      environment: settings.environment
+    })
+  })
 
 /**
  * For the enclosing `describe`: starts a recording upstream for each service
@@ -151,7 +154,8 @@ const proxyRoutedBy = async ({ nginx, files, ...settings }) => {
  * @param {object} [routing.nginx] - a tenant file's `"nginx"` object; by
  *   default the committed routing
  * @param {Record<string, object | string>} [routing.files] - a whole config
- *   folder, as `routingConfigFolder` takes it, in place of `nginx`
+ *   folder, as `routingConfigFolder` takes it, in place of `nginx`; never
+ *   with it
  * @param {string} [routing.environment] - defaults to `local`
  * @param {number} [routing.trustedHops] - defaults to the setting's default
  * @param {Record<string, Parameters<typeof startRecordingUpstream>[0]>} [routing.upstreams]
@@ -161,12 +165,16 @@ const proxyRoutedBy = async ({ nginx, files, ...settings }) => {
  *   proxy: import('@hapi/hapi').Server,
  *   upstreams: Record<string, Awaited<ReturnType<typeof startRecordingUpstream>>>
  * }} filled in before the first test
+ * @throws {Error} when given both `nginx` and `files`
  */
 export const useRoutedProxy = ({
   upstreams = {},
   unansweredUpstreams = [],
   ...routing
 }) => {
+  if (routing.nginx && routing.files) {
+    throw new Error('useRoutedProxy takes nginx or files, not both')
+  }
   const started = { proxy: undefined, upstreams: {} }
 
   beforeAll(async () => {
