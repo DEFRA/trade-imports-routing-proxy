@@ -36,13 +36,19 @@ describe('#upstreamAddress', () => {
     }
   )
 
-  test('Should take the override, without a trailing slash, over the derived address', () => {
-    expect(
-      upstreamAddress('trade-imports-ins-frontend', 'dev', {
-        UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL: 'http://ins-frontend:3002/'
-      })
-    ).toBe('http://ins-frontend:3002')
-  })
+  test.each([
+    ['http://ins-frontend:3002/', 'http://ins-frontend:3002'],
+    ['https://ins-frontend.example//', 'https://ins-frontend.example']
+  ])(
+    'Should take the override %s over the derived address as %s, with every trailing slash removed',
+    (override, address) => {
+      expect(
+        upstreamAddress('trade-imports-ins-frontend', 'dev', {
+          UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL: override
+        })
+      ).toBe(address)
+    }
+  )
 
   test('Should refuse local with no override as a missing override, naming the service and variable', () => {
     expect(

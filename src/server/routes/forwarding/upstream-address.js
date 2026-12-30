@@ -1,7 +1,5 @@
 import { RoutingConfigError } from './routing-config-error.js'
 
-const LOCAL_ENVIRONMENT = 'local'
-
 /**
  * The name of the environment variable that overrides a service's address.
  *
@@ -32,7 +30,7 @@ const overrideAddress = (service, variable, value) => {
  * @param {Record<string, string | undefined>} variables - the process environment
  * @returns {string} the address, with no trailing `/`
  * @throws {RoutingConfigError} when the override is not an absolute http(s)
- *   URL, or is missing in `local`, which has no cdp-int host
+ *   URL, or is missing in `local`
  */
 export const upstreamAddress = (service, environment, variables) => {
   const variable = upstreamOverrideVariable(service)
@@ -40,7 +38,7 @@ export const upstreamAddress = (service, environment, variables) => {
   if (override) {
     return overrideAddress(service, variable, override)
   }
-  if (environment === LOCAL_ENVIRONMENT) {
+  if (environment === 'local') {
     throw new RoutingConfigError('missing override', { service, variable })
   }
   return `https://${service}.${environment}.cdp-int.defra.cloud`
