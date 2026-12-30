@@ -1,4 +1,3 @@
-import { vi } from 'vitest'
 import hapi from '@hapi/hapi'
 
 import { config } from '#/config/config.js'
@@ -6,6 +5,10 @@ import { createServer } from '#/server/server.js'
 import { statusCodes } from '#/server/common/constants/status-codes.js'
 import { ecsLine, recordCdpCheckedLines } from '#/test-helpers/ecs-log-lines.js'
 import { listenAsRecordingProxy } from '#/test-helpers/recording-proxy.js'
+import {
+  startServiceProcess,
+  stopServiceProcess
+} from '#/test-helpers/service-process.js'
 import { isForwardedPath } from './index.js'
 
 const upstreamCsp = "default-src 'self'; form-action 'self'"
@@ -297,46 +300,45 @@ describe('#forwarding', () => {
     })
   })
 
-  describe('with every proxy environment variable naming a proxy', () => {
+  describe('in a process started with Node told to use every proxy environment variable', () => {
     const forwarding = {}
 
     beforeAll(async () => {
       const { proxy, proxyUrl, requestLines } = await listenAsRecordingProxy()
-      for (const name of [
-        'HTTP_PROXY',
-        'HTTPS_PROXY',
-        'http_proxy',
-        'https_proxy'
-      ]) {
-        vi.stubEnv(name, proxyUrl)
-      }
       const { upstream, received } = await startUpstream()
+      const { service, url } = await startServiceProcess({
+        NODE_USE_ENV_PROXY: '1',
+        HTTP_PROXY: proxyUrl,
+        HTTPS_PROXY: proxyUrl,
+        http_proxy: proxyUrl,
+        https_proxy: proxyUrl,
+        NO_PROXY: '',
+        no_proxy: '',
+        TRADE_IMPORTS_INS_FRONTEND_INTERNAL_URL: upstream.info.uri
+      })
       Object.assign(forwarding, {
         outboundProxy: proxy,
         outboundProxyRequestLines: requestLines,
         upstream,
         received,
-        proxy: await startProxyForwardingTo({
-          insFrontendUrl: upstream.info.uri
-        })
+        service,
+        url
       })
-    })
+    }, 30_000)
 
     afterAll(async () => {
-      vi.unstubAllEnvs()
-      await forwarding.proxy.stop({ timeout: 0 })
+      await stopServiceProcess(forwarding.service)
       await forwarding.upstream.stop({ timeout: 0 })
       await new Promise((resolve) => forwarding.outboundProxy.close(resolve))
     })
 
     test('Should forward straight to the internal URL, with nothing sent through the proxy', async () => {
-      const response = await forwarding.proxy.inject({
-        method: 'GET',
-        url: '/auth/next/sign-in'
+      const response = await fetch(`${forwarding.url}/auth/next/sign-in`, {
+        redirect: 'manual'
       })
 
       expect({
-        statusCode: response.statusCode,
+        statusCode: response.status,
         upstreamPaths: forwarding.received.map(({ path }) => path),
         proxyRequestLines: forwarding.outboundProxyRequestLines
       }).toEqual({

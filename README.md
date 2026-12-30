@@ -63,10 +63,12 @@ that path is not forwarded and answers 404. The forwarded paths live in `src/ser
 
 ## Proxy
 
-CDP sets `HTTP_PROXY` on every service, for calls out to the internet. This service makes no such calls: its only
+CDP sets `NODE_USE_ENV_PROXY=1` and the proxy environment variables on every service, so Node sends its own `fetch` and
+global agent requests through the proxy, for calls out to the internet. This service makes no such calls: its only
 outbound requests forward a path to an INS service's internal URL, and `@hapi/h2o2` sends those straight there through its
-own agents, which read no proxy settings. So the service reads no proxy configuration, and a test proves a forwarded
-request goes straight to the internal URL with every proxy environment variable set.
+own agents, which read no proxy settings. So the service reads no proxy configuration. A test starts the service in its
+own Node process with `NODE_USE_ENV_PROXY=1` and every proxy environment variable naming a proxy, and proves a forwarded
+request goes straight to the internal URL.
 
 ## Local Development
 
