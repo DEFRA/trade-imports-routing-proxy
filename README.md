@@ -121,7 +121,7 @@ no closing `;`, as in a tenant file.
 Add an entry to `additional_locations` in each environment's file that should have it, and set the location's
 `UPSTREAM_<SERVICE>_URL` on the workspace stack (see [Upstream addresses](#upstream-addresses)). No code changes. The
 service behind the location must build its links, redirects and assets from `X-Forwarded-Prefix`, so give the location
-the same five `proxy_set_header` lines as `/administration`, with its own `Host` and prefix: the proxy rewrites no
+the same `proxy_set_header` lines as `/administration` in that environment's file, with its own `Host` and prefix: the proxy rewrites no
 `Location`, cookie path or body, as nginx does not unless a location asks it to.
 
 ### Paths the proxy keeps
@@ -138,8 +138,8 @@ These never reach an upstream, matched as nginx matches a prefix location:
 Each run of `/` in a path is merged into one and dot segments are resolved before any matching, as nginx does, so
 `//upload-and-scan` is kept too and `//administration/next` goes to the `/administration` location.
 
-`/nginx-error-assets` without the slash, `/health/...` and any other method on `/health` follow the routing. A
-`location_path` under any of these, or `/health` itself, stops start-up.
+`/nginx-error-assets` without the slash, `/health/...` and any other method on `/health` follow the routing. Which
+`location_path` values the kept paths refuse is in [Start-up checks](#start-up-checks).
 
 ### Upstream addresses
 
@@ -180,7 +180,9 @@ The proxy refuses to start, logging one error line, `Server failed to start`, wi
 - an option is not `proxy_set_header` or `proxy_read_timeout`, is malformed, sets a header value with a control
   character other than a tab, uses an unsupported variable, or sets one header or the timeout twice
 - a `location_path` does not start with `/`, ends with `/`, is `/` alone, holds anything but letters, digits, `-`, `_`
-  and `/`, is `/health` or sits under a path the proxy keeps, or matches another ignoring case
+  and `/`, matches another ignoring case, is exactly `/health`, or starts with a prefix in the first three rows of
+  [Paths the proxy keeps](#paths-the-proxy-keeps) (`/nginx-error-assets` itself included). A `location_path` under
+  `/health/` is accepted
 - a `location_upstream`, or the file name, is not a CDP service name
 - an `UPSTREAM_<SERVICE>_URL` is not an absolute `http` or `https` URL, or is missing in `local`
 
@@ -360,8 +362,8 @@ with the INS services behind it and sets its `UPSTREAM_..._URL` overrides.
 
 ### Dependabot
 
-We have added an example dependabot configuration file to the repository. You can enable it by renaming
-the [.github/example.dependabot.yml](.github/example.dependabot.yml) to `.github/dependabot.yml`
+Dependabot is configured in [.github/dependabot.yml](.github/dependabot.yml), which the workspace's
+`tim deps dependabot` generates.
 
 ### SonarCloud
 

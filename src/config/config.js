@@ -118,7 +118,7 @@ export const config = convict({
   },
   routing: {
     configRoot: {
-      doc: 'The folder holding one cdp-nginx/<environment> folder per environment',
+      doc: 'The cdp-nginx folder, holding one folder per environment',
       format: String,
       default: path.resolve(dirname, '../../cdp-nginx')
     },
