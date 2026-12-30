@@ -10,7 +10,7 @@ import {
   useRoutedProxy
 } from '#/test-helpers/routing-proxy.js'
 
-const BROWSER = '203.0.113.9'
+const BROWSER_SENT = '203.0.113.9'
 const INGRESS_ADDED = '198.51.100.7'
 
 const useProxyWithLocationOptions = (optionLines, { trustedHops } = {}) =>
@@ -64,6 +64,26 @@ describe('#forwarded headers from option lines read as nginx reads them', () => 
   })
 })
 
+describe('#forwarded headers when a location sets the trace header', () => {
+  const routing = useProxyWithLocationOptions([
+    `proxy_set_header ${config.get('tracing.header')} ""`
+  ])
+
+  test("Should send no trace header when the location's options set it empty, though the browser sent one", async () => {
+    await routing.proxy.inject({
+      method: 'GET',
+      url: '/administration/next',
+      headers: { [config.get('tracing.header')]: 'trace-abc-123' }
+    })
+
+    expect(
+      headersReceived(routing.upstreams[INS_ADMINISTRATION], [
+        config.get('tracing.header')
+      ])
+    ).toEqual({ [config.get('tracing.header')]: 'not sent' })
+  })
+})
+
 describe('#forwarded headers behind one trusted hop', () => {
   const routing = useProxyWithLocationOptions([
     'proxy_set_header X-Forwarded-For $remote_addr',
@@ -81,7 +101,7 @@ describe('#forwarded headers behind one trusted hop', () => {
         method: 'GET',
         url,
         headers: {
-          'x-forwarded-for': `${BROWSER}, ${INGRESS_ADDED}`,
+          'x-forwarded-for': `${BROWSER_SENT}, ${INGRESS_ADDED}`,
           'x-forwarded-proto': 'https'
         }
       })
@@ -190,12 +210,16 @@ describe('#forwarded headers behind two trusted hops', () => {
     { trustedHops: 2 }
   )
 
-  test('Should send the address and scheme the second hop out saw', async () => {
+  const browserSent = '192.0.2.1'
+  const clientSeenByOuterHop = '203.0.113.9'
+  const outerHopAddress = '198.51.100.7'
+
+  test('Should send the client address and scheme the outermost trusted hop recorded, dropping the entry the browser sent', async () => {
     await routing.proxy.inject({
       method: 'GET',
       url: '/administration/next',
       headers: {
-        'x-forwarded-for': `192.0.2.1, ${BROWSER}, ${INGRESS_ADDED}`,
+        'x-forwarded-for': `${browserSent}, ${clientSeenByOuterHop}, ${outerHopAddress}`,
         'x-forwarded-proto': 'http, https'
       }
     })
@@ -205,7 +229,10 @@ describe('#forwarded headers behind two trusted hops', () => {
         'x-forwarded-for',
         'x-forwarded-proto'
       ])
-    ).toEqual({ 'x-forwarded-for': BROWSER, 'x-forwarded-proto': 'http' })
+    ).toEqual({
+      'x-forwarded-for': clientSeenByOuterHop,
+      'x-forwarded-proto': 'http'
+    })
   })
 })
 
@@ -227,12 +254,12 @@ describe('#forwarded request debug line', () => {
       'proxy_set_header X-Forwarded-Proto $scheme'
     ])
 
-    test('Should write one line with the upstream, the forwarded scheme, that X-Forwarded-For was set and the inbound hop count, and no address', async () => {
+    test('Should write one line with the upstream, the forwarded scheme, that X-Forwarded-For was set and the number of X-Forwarded-For entries it came with, and no address', async () => {
       await routing.proxy.inject({
         method: 'GET',
         url: '/administration/next/session',
         headers: {
-          'x-forwarded-for': `${BROWSER}, ${INGRESS_ADDED}`,
+          'x-forwarded-for': `${BROWSER_SENT}, ${INGRESS_ADDED}`,
           'x-forwarded-proto': 'https'
         }
       })
@@ -252,7 +279,7 @@ describe('#forwarded request debug line', () => {
       ])
     })
 
-    test('Should write the scheme http and a hop count of 0 for a request with no forwarded headers', async () => {
+    test('Should write the scheme http and an X-Forwarded-For entry count of 0 for a request with no forwarded headers', async () => {
       await routing.proxy.inject({ method: 'GET', url: '/auth/next' })
 
       expect(ecsLog.linesWithMessage('Forwarding request')).toEqual([

@@ -1,4 +1,4 @@
-import { directiveArguments, readLocationOptions } from './location-options.js'
+import { splitDirective, readLocationOptions } from './location-options.js'
 import { fixtureJson } from '#/test-helpers/fixtures.js'
 import { refusalOf } from '#/test-helpers/refusal.js'
 
@@ -9,7 +9,7 @@ const sjpTestProxyLocations = fixtureJson(
   'cdp-tenant-config/sjp-test-proxy.json'
 ).nginx.additional_locations
 
-describe('#directiveArguments', () => {
+describe('#splitDirective', () => {
   test.each([
     [
       'proxy_set_header X-Forwarded-For   $remote_addr',
@@ -52,9 +52,21 @@ describe('#directiveArguments', () => {
     [
       `proxy_set_header X-Host ${BRACED_HTTP_HOST}:8080`,
       ['proxy_set_header', 'X-Host', `${BRACED_HTTP_HOST}:8080`]
+    ],
+    [
+      String.raw`proxy_set_header X-Path a\\b`,
+      ['proxy_set_header', 'X-Path', 'a\\b']
+    ],
+    [
+      String.raw`proxy_set_header X-Tab "a\tb"`,
+      ['proxy_set_header', 'X-Tab', 'a\tb']
+    ],
+    [
+      String.raw`proxy_set_header X-Other a\xb`,
+      ['proxy_set_header', 'X-Other', 'a\\xb']
     ]
   ])('Should read %j as nginx does', (line, expected) => {
-    expect(directiveArguments(line)).toEqual(expected)
+    expect(splitDirective(line)).toEqual(expected)
   })
 
   test.each([
@@ -70,7 +82,7 @@ describe('#directiveArguments', () => {
     '',
     '   '
   ])('Should refuse %j as a bad option, naming the line', (line) => {
-    expect(refusalOf(() => directiveArguments(line))).toEqual({
+    expect(refusalOf(() => splitDirective(line))).toEqual({
       reason: 'bad option',
       details: { line }
     })
@@ -120,13 +132,17 @@ describe('#readLocationOptions', () => {
     ['proxy_read_timeout 250ms', 250],
     ['proxy_read_timeout 30s', 30_000],
     ['proxy_read_timeout 2m', 120_000],
-    ['proxy_read_timeout 1h', 3_600_000]
+    ['proxy_read_timeout 1h', 3_600_000],
+    ['proxy_read_timeout 596h', 2_145_600_000],
+    ['proxy_read_timeout 2147483647ms', 2_147_483_647]
   ])('Should read %j as %i milliseconds', (line, readTimeoutMs) => {
     expect(readLocationOptions([line]).readTimeoutMs).toBe(readTimeoutMs)
   })
 
   test.each([
     'proxy_read_timeout 0',
+    'proxy_read_timeout 597h',
+    'proxy_read_timeout 2147483648ms',
     'proxy_read_timeout 1m30s',
     'proxy_read_timeout 2d',
     'proxy_read_timeout -5s',
@@ -171,21 +187,42 @@ describe('#readLocationOptions', () => {
     })
   })
 
-  test('Should read every proxy_set_header line of the CDP tenant locations that use only supported options', () => {
-    const supportedLocation = sjpTestProxyLocations.find(
-      ({ location_path: path }) => path === '/manage-recycling-obligations'
+  test('Should read the header names and values of each CDP tenant location whose options are all proxy_set_header or proxy_read_timeout', () => {
+    const supportedLocations = sjpTestProxyLocations.filter(
+      ({ nginx_location_options: lines }) =>
+        lines.every(
+          (line) =>
+            line.startsWith('proxy_set_header ') ||
+            line.startsWith('proxy_read_timeout ')
+        )
     )
 
     expect(
-      readLocationOptions(supportedLocation.nginx_location_options).headers.map(
-        ({ name }) => name
+      supportedLocations.map(
+        ({ location_path: path, nginx_location_options: lines }) => ({
+          path,
+          headers: readLocationOptions(lines).headers
+        })
       )
     ).toEqual([
-      'host',
-      'x-forwarded-prefix',
-      'x-forwarded-for',
-      'x-forwarded-proto',
-      'x-forwarded-host'
+      {
+        path: '/manage-recycling-obligations',
+        headers: [
+          {
+            name: 'host',
+            value: {
+              literal: 'waste-obligations-frontend.dev.cdp-int.defra.cloud'
+            }
+          },
+          {
+            name: 'x-forwarded-prefix',
+            value: { literal: '/manage-recycling-obligations' }
+          },
+          { name: 'x-forwarded-for', value: { variable: 'remote_addr' } },
+          { name: 'x-forwarded-proto', value: { variable: 'scheme' } },
+          { name: 'x-forwarded-host', value: { variable: 'http_host' } }
+        ]
+      }
     ])
   })
 

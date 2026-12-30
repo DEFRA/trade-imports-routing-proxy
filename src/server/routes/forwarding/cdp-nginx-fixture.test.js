@@ -6,7 +6,7 @@ import {
   routingConfigFolder,
   useRoutedProxy
 } from '#/test-helpers/routing-proxy.js'
-import { directiveArguments } from './location-options.js'
+import { splitDirective } from './location-options.js'
 
 const BROWSER_HOST = 'test-proxy-service.prod.cdp-int.defra.cloud'
 const TRACE_ID = 'trace-fixture-1'
@@ -18,13 +18,13 @@ const expectedConf = fixtureText(
   'cdp-nginx-upstreams/prod.test-proxy-service.public.conf'
 )
 
-const proxySetHeaderLinesOf = (conf, locationPath) => {
+const headersSetIn = (conf, locationPath) => {
   const block = conf.split(`location ${locationPath}/ {`)[1].split('}')[0]
   return block
     .split(';')
     .map((line) => line.trim())
     .filter((line) => line.startsWith('proxy_set_header'))
-    .map(directiveArguments)
+    .map((line) => splitDirective(line).slice(1))
 }
 
 const valuesNginxWouldSend = {
@@ -35,12 +35,10 @@ const valuesNginxWouldSend = {
 }
 
 const headersNginxWouldSend = Object.fromEntries(
-  proxySetHeaderLinesOf(expectedConf, '/test-service').map(
-    ([, name, value]) => [
-      name.toLowerCase(),
-      valuesNginxWouldSend[value] ?? value
-    ]
-  )
+  headersSetIn(expectedConf, '/test-service').map(([name, value]) => [
+    name.toLowerCase(),
+    valuesNginxWouldSend[value] ?? value
+  ])
 )
 
 const fixtureFilesWith = (nginx) => ({

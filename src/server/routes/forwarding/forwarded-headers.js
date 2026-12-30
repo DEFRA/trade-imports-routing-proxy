@@ -1,17 +1,15 @@
-import { config } from '#/config/config.js'
 import { tenantFields } from '#/server/common/helpers/logging/log-fields.js'
 import { inboundForwardedForCount, trustedClient } from './trusted-client.js'
 
-const HEADERS_ONLY_THE_PROXY_SETS = [
-  'x-forwarded-prefix',
-  'x-forwarded-port',
-  'connection',
-  'proxy-connection',
-  'keep-alive',
-  'te',
-  'upgrade',
-  'expect'
-]
+const variableValueOf = {
+  remote_addr: (request, trustedHops) =>
+    trustedClient(request, trustedHops).address,
+  scheme: (request, trustedHops) => trustedClient(request, trustedHops).scheme,
+  http_host: (request) => request.headers.host ?? ''
+}
+
+/** The nginx variables a header value may name, each without its `$`. */
+export const supportedVariables = Object.keys(variableValueOf)
 
 /**
  * The headers the default backend gets: the browser's `Host` as
@@ -23,47 +21,42 @@ export const defaultBackendHeaders = [
   { name: 'x-forwarded-proto', value: { variable: 'scheme' } }
 ]
 
-const tracingHeader = config.get('tracing.header')
+const headerValuesOf = (request, headers, trustedHops) =>
+  headers.map(({ name, value }) => [
+    name,
+    'literal' in value
+      ? value.literal
+      : variableValueOf[value.variable](request, trustedHops)
+  ])
 
-const variableValues = (request, trustedHops) => {
-  const { address, scheme } = trustedClient(request, trustedHops)
-  return {
-    remote_addr: address,
-    scheme,
-    http_host: request.headers.host ?? ''
-  }
-}
-
-const headerValuesOf = (request, headers, trustedHops) => {
-  const variables = variableValues(request, trustedHops)
-  const traceId = request.headers[tracingHeader]
-  return [
-    ...headers.map(({ name, value }) => [
-      name,
-      'literal' in value ? value.literal : variables[value.variable]
-    ]),
-    ...(traceId ? [[tracingHeader, traceId]] : [])
+const headersToSetAndRemove = (request, headers, trustedHops) => {
+  const browserHeadersRemovedUnlessSet = [
+    'x-forwarded-prefix',
+    'x-forwarded-port',
+    'connection',
+    'proxy-connection',
+    'keep-alive',
+    'te',
+    'upgrade',
+    'expect'
   ]
-}
-
-const decideHeaders = (request, headers, trustedHops) => {
   const values = headerValuesOf(request, headers, trustedHops)
   const named = new Set(values.map(([name]) => name))
   return {
-    sent: Object.fromEntries(values.filter(([, value]) => value !== '')),
-    dropped: [
+    toSet: Object.fromEntries(values.filter(([, value]) => value !== '')),
+    toRemove: [
       ...values.filter(([, value]) => value === '').map(([name]) => name),
-      ...HEADERS_ONLY_THE_PROXY_SETS.filter((name) => !named.has(name))
+      ...browserHeadersRemovedUnlessSet.filter((name) => !named.has(name))
     ]
   }
 }
 
-const logForwarded = (request, service, sent) => {
+const logForwarded = (request, service, toSet) => {
   request.logger.debug(
     tenantFields({
       upstream: service,
-      forwardedProto: sent['x-forwarded-proto'],
-      forwardedForSet: 'x-forwarded-for' in sent,
+      forwardedProto: toSet['x-forwarded-proto'],
+      forwardedForSet: 'x-forwarded-for' in toSet,
       inboundForwardedForCount: inboundForwardedForCount(request)
     }),
     'Forwarding request'
@@ -73,11 +66,11 @@ const logForwarded = (request, service, sent) => {
 /**
  * A route pre-handler that works out the headers an upstream gets, removes
  * from the request those it must not get, and returns those to set over the
- * browser's: each header in `headers` with its value, the trace header, and
- * none whose value is empty. `X-Forwarded-Prefix`, `X-Forwarded-Port`,
- * `Connection`, `Proxy-Connection`, `Keep-Alive`, `TE`, `Upgrade` and `Expect`
- * are removed unless `headers` sets them. Writes one debug line saying what is
- * about to be forwarded.
+ * browser's: each header in `headers` with its value, and none whose value is
+ * empty. `X-Forwarded-Prefix`, `X-Forwarded-Port`, `Connection`,
+ * `Proxy-Connection`, `Keep-Alive`, `TE`, `Upgrade` and `Expect` are removed
+ * unless `headers` sets them. Writes one debug line saying what is about to be
+ * forwarded.
  *
  * @param {object} upstream
  * @param {string} upstream.service - the upstream's CDP service name, for the log
@@ -89,10 +82,14 @@ const logForwarded = (request, service, sent) => {
 export const stripChooseAndLogForwardedHeaders =
   ({ service, headers }, trustedHops) =>
   (request) => {
-    const { sent, dropped } = decideHeaders(request, headers, trustedHops)
-    for (const name of dropped) {
+    const { toSet, toRemove } = headersToSetAndRemove(
+      request,
+      headers,
+      trustedHops
+    )
+    for (const name of toRemove) {
       delete request.headers[name]
     }
-    logForwarded(request, service, sent)
-    return sent
+    logForwarded(request, service, toSet)
+    return toSet
   }

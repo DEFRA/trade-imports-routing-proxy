@@ -106,7 +106,7 @@ With this file, `/auth/next/sign-in` reaches the INS front door as `/auth/next/s
 | `location_path`                 | Matches `<location_path>/...` and strips `<location_path>`, so `/administration/next` arrives as `/next` and `/administration/` as `/`. A bare `<location_path>` gets a 301 to `<location_path>/`. `<location_path>foo` goes to the default backend. A longer location wins over a shorter one it sits under |
 | `location_upstream`             | The service the location forwards to (see [Upstream addresses](#upstream-addresses))                                                                                                                                                                                                                         |
 | `nginx_location_options`        | Only `proxy_set_header <name> <value>` and `proxy_read_timeout <time>`. A value is literal text, or exactly one of `$remote_addr`, `$scheme` and `$http_host`. Anything else stops start-up                                                                                                                  |
-| `proxy_read_timeout`            | The location's upstream timeout: a whole number with `ms`, `s`, `m` or `h`, or none for seconds. Without it, 180 seconds. A timeout answers the problem page with a 504                                                                                                                                      |
+| `proxy_read_timeout`            | The location's upstream timeout: a whole number with `ms`, `s`, `m` or `h`, or none for seconds, at most 2147483647 milliseconds (`596h` is accepted, `597h` stops start-up), the longest delay a Node timer holds. Without it, 180 seconds. A timeout answers the problem page with a 504                   |
 | Every other key                 | `additional_paths`, `server_options` and `vanity_urls` must be empty or null; `block_direct_vpn_access` and `json_errors` false or left out; `rate_limit_zone` and `rate_limit_burst` null or left out. A key cdp-tenant-config does not know stops start-up                                                 |
 
 Each option line is read as nginx reads a directive: arguments are split on any run of spaces or tabs, and a `"..."` or
@@ -152,7 +152,7 @@ them; set them for `npm run dev`, `npm start` and `docker run` too (see [Local D
 ### Headers
 
 - The request's method, query, body and cookies go through unchanged, as do `x-cdp-request-id`, `Origin`,
-  `Sec-Fetch-*` and `Accept`. The path, or for a location its remainder, is normalised as hapi normalises it: repeated
+  `Sec-Fetch-*` and `Accept` unless a location's options set them. The path, or for a location its remainder, is normalised as hapi normalises it: repeated
   slashes merged, dot segments resolved, percent-encoded unreserved characters decoded and the hex digits of any other
   percent-encoding in capitals.
 - A location sets each header its `proxy_set_header` lines set, replacing any value the browser sent, and sends no
@@ -190,8 +190,8 @@ The proxy refuses to start, logging one error line, `Server failed to start`, wi
 
 At `LOG_LEVEL=debug` the proxy writes one `Forwarding request` line for each request it forwards, before it forwards it. Its `tenant.message`
 holds the upstream service, the `X-Forwarded-Proto` sent, whether an `X-Forwarded-For` was set, and how many entries
-the inbound `X-Forwarded-For` held. It never holds an address. The hop count says whether `ROUTING_TRUSTED_HOPS` is
-right for the environment. The line is off at the default `info` level.
+the inbound `X-Forwarded-For` held. It never holds an address. The number of entries says whether
+`ROUTING_TRUSTED_HOPS` is right for the environment. The line is off at the default `info` level.
 
 ### Where the proxy differs from nginx
 
@@ -214,7 +214,8 @@ The proxy differs on purpose in these ways. None changes what a service behind i
 - A braced variable such as `${remote_addr}` stops start-up as an unsupported variable; nginx reads it as
   `$remote_addr`. Write `$remote_addr`.
 - `proxy_read_timeout` takes one whole number with one unit of `ms`, `s`, `m` or `h`. A combined time such as `1m30s`,
-  and the units `d`, `w`, `M` and `y`, stop start-up; nginx reads them.
+  and the units `d`, `w`, `M` and `y`, stop start-up; nginx reads them. So does a timeout over 2147483647
+  milliseconds, which nginx accepts.
 - The default backend gets the normalised path (see [Headers](#headers)); nginx sends it the browser's path as it
   came. The services behind the proxy are hapi services, which normalise a path the same way.
 
