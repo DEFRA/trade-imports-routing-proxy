@@ -23,8 +23,8 @@
     "test": "AWS_EMF_ENVIRONMENT=Local TZ=UTC vitest run --coverage",
     "test:watch": "AWS_EMF_ENVIRONMENT=Local TZ=UTC vitest",
     "security-audit": "audit-ci --config audit-ci.jsonc",
-    "server:watch": "nodemon --inspect=0.0.0.0 --ext js,json --legacy-watch --watch ./src/server --watch ./src/config --watch ./cdp-nginx --env-file-if-exists=.env ./src",
-    "server:debug": "nodemon --inspect-brk=0.0.0.0 --ext js,json --legacy-watch --watch ./src/server --watch ./src/config --watch ./cdp-nginx --env-file-if-exists=.env ./src",
+    "server:watch": "nodemon --inspect=0.0.0.0 --legacy-watch --env-file-if-exists=.env ./src",
+    "server:debug": "nodemon --inspect-brk=0.0.0.0 --legacy-watch --env-file-if-exists=.env ./src",
     "prestart": "npm run build:frontend",
     "start": "NODE_ENV=production node .",
     "setup:husky": "node -e \"try { (await import('husky')).default() } catch (e) { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e }\" --input-type module"
@@ -45,7 +45,6 @@
     "@hapi/h2o2": "10.0.4",
     "@hapi/hapi": "21.4.15",
     "@hapi/inert": "7.1.3",
-    "@hapi/scooter": "8.0.0",
     "@hapi/vision": "7.0.3",
     "convict": "6.2.5",
     "convict-format-with-validator": "6.2.0",
