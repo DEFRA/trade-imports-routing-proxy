@@ -1,9 +1,12 @@
 import { config } from '#/config/config.js'
 import { refusalOf } from '#/test-helpers/refusal.js'
-import { routingConfigFolder } from '#/test-helpers/routing-proxy.js'
+import {
+  INS_FRONTEND,
+  routingConfigFolder
+} from '#/test-helpers/routing-proxy.js'
 import { readRouting } from './routing-config.js'
 
-const FILE = 'trade-imports-ins-frontend.json'
+const FILE = `${INS_FRONTEND}.json`
 const OVERRIDES = {
   UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL: 'http://ins-frontend:3002',
   UPSTREAM_TRADE_IMPORTS_INS_ADMINISTRATION_URL:
@@ -19,14 +22,18 @@ const administrationLocation = (overrides = {}) => ({
   ...overrides
 })
 
-const readNginx = async (nginx, { environment = 'local' } = {}) =>
+const readFiles = async (files, { environment = 'dev', variables = {} } = {}) =>
   readRouting({
-    configRoot: await routingConfigFolder({
-      [`${environment}/${FILE}`]: { nginx }
-    }),
+    configRoot: await routingConfigFolder(files),
     environment,
-    variables: OVERRIDES
+    variables
   })
+
+const readNginx = (nginx, { environment = 'local' } = {}) =>
+  readFiles(
+    { [`${environment}/${FILE}`]: { nginx } },
+    { environment, variables: OVERRIDES }
+  )
 
 const readCommitted = (environment, variables = {}) =>
   readRouting({
@@ -175,17 +182,53 @@ describe('#readRouting a file', () => {
       locations: []
     })
   })
+
+  test('Should read additional_locations set to null as the default backend alone', async () => {
+    expect(await readNginx({ additional_locations: null })).toEqual({
+      defaultBackend: {
+        service: 'trade-imports-ins-frontend',
+        address: 'http://ins-frontend:3002'
+      },
+      locations: []
+    })
+  })
+
+  test.each(['/health-checks', '/healthz', '/admin_v2/next-1', '/health/next'])(
+    'Should accept the location path %j',
+    async (locationPath) => {
+      const routing = await readNginx({
+        additional_locations: [
+          administrationLocation({ location_path: locationPath })
+        ]
+      })
+
+      expect(routing.locations.map(({ path }) => path)).toEqual([locationPath])
+    }
+  )
 })
 
 describe('#readRouting refusals', () => {
   test('Should refuse an environment with no folder as a missing file, naming the environment', async () => {
-    const configRoot = await routingConfigFolder({})
+    expect(await refusalOf(() => readFiles({}))).toEqual({
+      reason: 'missing file',
+      details: { environment: 'dev' }
+    })
+  })
 
-    expect(
-      await refusalOf(() =>
-        readRouting({ configRoot, environment: 'dev', variables: {} })
-      )
-    ).toEqual({ reason: 'missing file', details: { environment: 'dev' } })
+  test("Should refuse an environment folder that cannot be read as an unreadable folder, keeping the file system's error as its cause", async () => {
+    const error = await readFiles({ dev: 'a file, not a folder' }).catch(
+      (refusal) => refusal
+    )
+
+    expect({
+      reason: error.reason,
+      details: error.details,
+      causeCode: error.cause?.code
+    }).toEqual({
+      reason: 'unreadable folder',
+      details: { environment: 'dev' },
+      causeCode: 'ENOTDIR'
+    })
   })
 
   test.each([
@@ -196,38 +239,31 @@ describe('#readRouting refusals', () => {
         'dev/trade-imports-ins-administration.json': { nginx: {} }
       },
       'more than one file'
-    ],
-    [{ [`dev/${FILE}`]: '{ "nginx": ' }, 'unreadable file']
+    ]
   ])(
     'Should refuse the folder %j as %s, naming the environment',
     async (files, reason) => {
-      const configRoot = await routingConfigFolder(files)
-
-      expect(
-        await refusalOf(() =>
-          readRouting({ configRoot, environment: 'dev', variables: {} })
-        )
-      ).toEqual({
+      expect(await refusalOf(() => readFiles(files))).toEqual({
         reason,
-        details: expect.objectContaining({ environment: 'dev' })
+        details: { environment: 'dev' }
       })
     }
   )
 
-  test("Should keep the JSON parser's error as the unreadable file refusal's cause, naming the environment and file", async () => {
-    const configRoot = await routingConfigFolder({
-      [`dev/${FILE}`]: '{ "nginx": '
-    })
-
-    expect(() =>
-      readRouting({ configRoot, environment: 'dev', variables: {} })
-    ).toThrow(
-      expect.objectContaining({
-        reason: 'unreadable file',
-        details: { environment: 'dev', file: FILE },
-        cause: expect.any(SyntaxError)
-      })
+  test("Should refuse a file that is not JSON as an unreadable file, naming the environment and file and keeping the JSON parser's error as its cause", async () => {
+    const error = await readFiles({ [`dev/${FILE}`]: '{ "nginx": ' }).catch(
+      (refusal) => refusal
     )
+
+    expect({
+      reason: error.reason,
+      details: error.details,
+      cause: error.cause
+    }).toEqual({
+      reason: 'unreadable file',
+      details: { environment: 'dev', file: FILE },
+      cause: expect.any(SyntaxError)
+    })
   })
 
   test.each([
@@ -246,14 +282,8 @@ describe('#readRouting refusals', () => {
   ])(
     'Should refuse %j as an unknown key, naming %s and the file',
     async (content, key) => {
-      const configRoot = await routingConfigFolder({
-        [`dev/${FILE}`]: content
-      })
-
       expect(
-        await refusalOf(() =>
-          readRouting({ configRoot, environment: 'dev', variables: {} })
-        )
+        await refusalOf(() => readFiles({ [`dev/${FILE}`]: content }))
       ).toEqual({
         reason: 'unknown key',
         details: { environment: 'dev', file: FILE, key }
@@ -277,14 +307,8 @@ describe('#readRouting refusals', () => {
   ])(
     'Should refuse %j as an invalid value, naming %s',
     async (content, key) => {
-      const configRoot = await routingConfigFolder({
-        [`dev/${FILE}`]: content
-      })
-
       expect(
-        await refusalOf(() =>
-          readRouting({ configRoot, environment: 'dev', variables: {} })
-        )
+        await refusalOf(() => readFiles({ [`dev/${FILE}`]: content }))
       ).toEqual({
         reason: 'invalid value',
         details: { environment: 'dev', file: FILE, key }
@@ -350,19 +374,6 @@ describe('#readRouting refusals', () => {
     }
   )
 
-  test.each(['/health-checks', '/healthz', '/admin_v2/next-1'])(
-    'Should accept the location path %j',
-    async (locationPath) => {
-      const routing = await readNginx({
-        additional_locations: [
-          administrationLocation({ location_path: locationPath })
-        ]
-      })
-
-      expect(routing.locations.map(({ path }) => path)).toEqual([locationPath])
-    }
-  )
-
   test('Should refuse two location paths alike ignoring case as a duplicate path, naming the second', async () => {
     expect(
       await refusalOf(() =>
@@ -407,13 +418,9 @@ describe('#readRouting refusals', () => {
   )
 
   test('Should refuse a file name that is not a service name as a bad upstream, naming it', async () => {
-    const configRoot = await routingConfigFolder({
-      'dev/Trade_Imports.json': { nginx: {} }
-    })
-
     expect(
       await refusalOf(() =>
-        readRouting({ configRoot, environment: 'dev', variables: {} })
+        readFiles({ 'dev/Trade_Imports.json': { nginx: {} } })
       )
     ).toEqual({
       reason: 'bad upstream',
@@ -448,21 +455,22 @@ describe('#readRouting refusals', () => {
   })
 
   test('Should refuse an upstream with no override in local as a missing override, naming the service, variable and location', async () => {
-    const configRoot = await routingConfigFolder({
-      [`local/${FILE}`]: {
-        nginx: { additional_locations: [administrationLocation()] }
-      }
-    })
-
     expect(
       await refusalOf(() =>
-        readRouting({
-          configRoot,
-          environment: 'local',
-          variables: {
-            UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL: 'http://ins-frontend:3002'
+        readFiles(
+          {
+            [`local/${FILE}`]: {
+              nginx: { additional_locations: [administrationLocation()] }
+            }
+          },
+          {
+            environment: 'local',
+            variables: {
+              UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL:
+                'http://ins-frontend:3002'
+            }
           }
-        })
+        )
       )
     ).toEqual({
       reason: 'missing override',
@@ -477,13 +485,12 @@ describe('#readRouting refusals', () => {
   })
 
   test('Should refuse the default backend with no override in local as a missing override, naming the service and variable', async () => {
-    const configRoot = await routingConfigFolder({
-      [`local/${FILE}`]: { nginx: {} }
-    })
-
     expect(
       await refusalOf(() =>
-        readRouting({ configRoot, environment: 'local', variables: {} })
+        readFiles(
+          { [`local/${FILE}`]: { nginx: {} } },
+          { environment: 'local' }
+        )
       )
     ).toEqual({
       reason: 'missing override',

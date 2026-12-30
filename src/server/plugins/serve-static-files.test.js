@@ -71,7 +71,7 @@ describe('#serveStaticFiles', () => {
     }
   )
 
-  test('Should answer GET /nginx-error-assets/ with 403, as nginx answers a folder with no index, reaching no upstream', async () => {
+  test('Should answer GET /nginx-error-assets/ with 403, reaching no upstream', async () => {
     const { statusCode } = await routing.proxy.inject({
       method: 'GET',
       url: '/nginx-error-assets/'

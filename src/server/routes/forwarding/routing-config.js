@@ -2,13 +2,10 @@ import path from 'node:path'
 import { readdirSync, readFileSync } from 'node:fs'
 import Joi from 'joi'
 
-import { healthPath, keptPathPrefixes } from './kept-paths.js'
+import { healthPath, isKeptPath } from './kept-paths.js'
 import { readLocationOptions } from './location-options.js'
 import { RoutingConfigError } from './routing-config-error.js'
 import { upstreamAddress } from './upstream-address.js'
-
-const SERVICE_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
-const PATH_SEGMENT = /^[A-Za-z0-9_-]+$/
 
 const nullableListOf = (item) => Joi.array().items(item).allow(null)
 
@@ -32,24 +29,28 @@ const nginxConfigSchema = Joi.object({
 
 const tenantFileSchema = Joi.object({ nginx: nginxConfigSchema.required() })
 
-const isSet = {
-  list: (value) => Array.isArray(value) && value.length > 0,
-  flag: (value) => value === true,
-  value: (value) => value != null
+const withinRefusal = (details, read) => {
+  try {
+    return read()
+  } catch (error) {
+    throw error instanceof RoutingConfigError ? error.within(details) : error
+  }
 }
 
-const unsupportedKeys = {
-  additional_paths: isSet.list,
-  server_options: isSet.list,
-  vanity_urls: isSet.list,
-  block_direct_vpn_access: isSet.flag,
-  json_errors: isSet.flag,
-  rate_limit_zone: isSet.value,
-  rate_limit_burst: isSet.value
+const jsonFilesIn = (folder) => {
+  try {
+    return readdirSync(folder).filter((name) => name.endsWith('.json'))
+  } catch (error) {
+    throw new RoutingConfigError(
+      error.code === 'ENOENT' ? 'missing file' : 'unreadable folder',
+      {},
+      { cause: error }
+    )
+  }
 }
 
 const tenantFileIn = (folder) => {
-  const files = readdirSync(folder).filter((name) => name.endsWith('.json'))
+  const files = jsonFilesIn(folder)
   if (files.length !== 1) {
     throw new RoutingConfigError(
       files.length === 0 ? 'missing file' : 'more than one file'
@@ -83,6 +84,18 @@ const validatedNginxConfig = (content) => {
 }
 
 const refuseUnsupportedKeys = (nginxConfig) => {
+  const isListSet = (value) => Array.isArray(value) && value.length > 0
+  const isFlagSet = (value) => value === true
+  const isValueSet = (value) => value != null
+  const unsupportedKeys = {
+    additional_paths: isListSet,
+    server_options: isListSet,
+    vanity_urls: isListSet,
+    block_direct_vpn_access: isFlagSet,
+    json_errors: isFlagSet,
+    rate_limit_zone: isValueSet,
+    rate_limit_burst: isValueSet
+  }
   for (const [key, isKeySet] of Object.entries(unsupportedKeys)) {
     if (isKeySet(nginxConfig[key])) {
       throw new RoutingConfigError('unsupported key', { key })
@@ -90,17 +103,14 @@ const refuseUnsupportedKeys = (nginxConfig) => {
   }
 }
 
-const isUnderKeptPath = (locationPath) =>
-  keptPathPrefixes.some((prefix) => `${locationPath}/`.startsWith(prefix))
-
 const isLocationPathAllowed = (locationPath) => {
   const [leading, ...segments] = locationPath.split('/')
   return (
     leading === '' &&
     segments.length > 0 &&
-    segments.every((segment) => PATH_SEGMENT.test(segment)) &&
+    segments.every((segment) => /^[A-Za-z0-9_-]+$/.test(segment)) &&
     locationPath !== healthPath &&
-    !isUnderKeptPath(locationPath)
+    !isKeptPath(`${locationPath}/`)
   )
 }
 
@@ -116,7 +126,7 @@ const refuseDuplicatePaths = (locations) => {
 }
 
 const refuseBadServiceName = (service) => {
-  if (!SERVICE_NAME.test(service)) {
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(service)) {
     throw new RoutingConfigError('bad upstream', { service })
   }
 }
@@ -127,7 +137,7 @@ const locationOf = (additionalLocation, environment, variables) => {
     location_upstream: service,
     nginx_location_options: optionLines
   } = additionalLocation
-  try {
+  return withinRefusal({ locationPath }, () => {
     if (!isLocationPathAllowed(locationPath)) {
       throw new RoutingConfigError('bad location path')
     }
@@ -140,11 +150,7 @@ const locationOf = (additionalLocation, environment, variables) => {
       headers,
       readTimeoutMs
     }
-  } catch (error) {
-    throw error instanceof RoutingConfigError
-      ? error.within({ locationPath })
-      : error
-  }
+  })
 }
 
 const defaultBackendOf = (nginxConfig, service, environment, variables) => {
@@ -156,7 +162,7 @@ const defaultBackendOf = (nginxConfig, service, environment, variables) => {
 
 const routingIn = (folder, environment, variables) => {
   const file = tenantFileIn(folder)
-  try {
+  return withinRefusal({ file }, () => {
     const nginxConfig = validatedNginxConfig(
       tenantFileContent(path.join(folder, file))
     )
@@ -177,9 +183,7 @@ const routingIn = (folder, environment, variables) => {
       ),
       locations
     }
-  } catch (error) {
-    throw error instanceof RoutingConfigError ? error.within({ file }) : error
-  }
+  })
 }
 
 /**
@@ -205,20 +209,7 @@ const routingIn = (folder, environment, variables) => {
  *   and each additional location in the file's order
  * @throws {RoutingConfigError} naming the check that failed and where
  */
-export const readRouting = ({ configRoot, environment, variables }) => {
-  const folder = path.join(configRoot, environment)
-  try {
-    return routingIn(folder, environment, variables)
-  } catch (error) {
-    if (error.code === 'ENOENT') {
-      throw new RoutingConfigError(
-        'missing file',
-        { environment },
-        { cause: error }
-      )
-    }
-    throw error instanceof RoutingConfigError
-      ? error.within({ environment })
-      : error
-  }
-}
+export const readRouting = ({ configRoot, environment, variables }) =>
+  withinRefusal({ environment }, () =>
+    routingIn(path.join(configRoot, environment), environment, variables)
+  )

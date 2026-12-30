@@ -65,12 +65,14 @@ const refuseKeptPath = (request, h) => {
   return h.continue
 }
 
-const errorAssetsFolderMethods = ['GET', '*']
-
-const defaultBackendRoutes = (defaultBackend, trustedHops) => {
+const defaultBackendRoutes = (
+  defaultBackend,
+  trustedHops,
+  errorAssetsRouteMethods
+) => {
   const upstream = { ...defaultBackend, headers: defaultBackendHeaders }
   const { payload, ...optionsForGet } = forwardingOptions(upstream, trustedHops)
-  const routeTo = (method, path) => ({
+  const defaultBackendRoute = (method, path) => ({
     method,
     path,
     options: {
@@ -81,15 +83,15 @@ const defaultBackendRoutes = (defaultBackend, trustedHops) => {
     handler: forwardTo(upstream, (request) => request.path)
   })
   return [
-    routeTo('*', '/{path*}'),
-    ...errorAssetsFolderMethods.map((method) =>
-      routeTo(method, errorAssetsFolder)
+    defaultBackendRoute('*', '/{path*}'),
+    ...errorAssetsRouteMethods.map((method) =>
+      defaultBackendRoute(method, errorAssetsFolder)
     )
   ]
 }
 
-const errorAssetsFolderNotFoundRoutes = () =>
-  errorAssetsFolderMethods.map((method) => ({
+const errorAssetsFolderNotFoundRoutes = (errorAssetsRouteMethods) =>
+  errorAssetsRouteMethods.map((method) => ({
     method,
     path: errorAssetsFolder,
     handler() {
@@ -111,8 +113,15 @@ const registerLocation = (server, location, trustedHops) => {
   )
 }
 
-const registerDefaultBackend = (server, defaultBackend, trustedHops) => {
-  server.route(defaultBackendRoutes(defaultBackend, trustedHops))
+const registerDefaultBackend = (
+  server,
+  defaultBackend,
+  trustedHops,
+  errorAssetsRouteMethods
+) => {
+  server.route(
+    defaultBackendRoutes(defaultBackend, trustedHops, errorAssetsRouteMethods)
+  )
   logger.info(
     {
       ...tenantFields({ upstream: defaultBackend.service }),
@@ -122,10 +131,17 @@ const registerDefaultBackend = (server, defaultBackend, trustedHops) => {
   )
 }
 
+/**
+ * Forwards requests as the environment's routing config says. For each method
+ * in `errorAssetsRouteMethods` it also routes the bare error-assets folder:
+ * to the default backend, or to a 404 when there is none.
+ *
+ * @type {import('@hapi/hapi').Plugin<{ errorAssetsRouteMethods: string[] }>}
+ */
 export const forwarding = {
   plugin: {
     name: 'forwarding',
-    async register(server) {
+    async register(server, { errorAssetsRouteMethods }) {
       const environment = config.get('cdpEnvironment')
       const trustedHops = config.get('routing.trustedHops')
       const { defaultBackend, locations } = readRouting({
@@ -139,9 +155,14 @@ export const forwarding = {
         registerLocation(server, location, trustedHops)
       }
       if (defaultBackend) {
-        registerDefaultBackend(server, defaultBackend, trustedHops)
+        registerDefaultBackend(
+          server,
+          defaultBackend,
+          trustedHops,
+          errorAssetsRouteMethods
+        )
       } else {
-        server.route(errorAssetsFolderNotFoundRoutes())
+        server.route(errorAssetsFolderNotFoundRoutes(errorAssetsRouteMethods))
         logger.info(tenantFields({ environment }), 'No default backend')
       }
     }

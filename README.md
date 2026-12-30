@@ -128,12 +128,12 @@ the same `proxy_set_header` lines as `/administration` in that environment's fil
 
 These never reach an upstream, matched as nginx matches a prefix location:
 
-| Path                                                    | Answer                                                                                                               |
-| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `/upload-and-scan` and anything starting with it        | The not-found page with a 404                                                                                        |
-| `/problem-with-service.html`, `/service-not-found.html` | The not-found page with a 404                                                                                        |
-| `/nginx-error-assets/...`                               | The proxy's own error-page assets for a GET or HEAD of a known file; the not-found page with a 404 for anything else |
-| `GET /health`                                           | `200` with `{ "message": "success" }`, for CDP's health check                                                        |
+| Path                                                    | Answer                                                                                                                                                                                                          |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/upload-and-scan` and anything starting with it        | The not-found page with a 404                                                                                                                                                                                   |
+| `/problem-with-service.html`, `/service-not-found.html` | The not-found page with a 404                                                                                                                                                                                   |
+| `/nginx-error-assets/...`                               | The proxy's own error-page assets for a GET or HEAD of a known file; a 403 for a GET of `/nginx-error-assets/` itself, as nginx answers a folder with no index; the not-found page with a 404 for anything else |
+| `GET /health`                                           | `200` with `{ "message": "success" }`, for CDP's health check                                                                                                                                                   |
 
 Each run of `/` in a path is merged into one and dot segments are resolved before any matching, as nginx does, so
 `//upload-and-scan` is kept too and `//administration/next` goes to the `/administration` location.
@@ -174,7 +174,7 @@ them; set them for `npm run dev`, `npm start` and `docker run` too (see [Local D
 The proxy refuses to start, logging one error line, `Server failed to start`, with the check that failed in
 `event.reason` and where it failed in `tenant.message`, when:
 
-- the environment's folder is missing, or holds no `.json` file or more than one
+- the environment's folder is missing or cannot be read, or holds no `.json` file or more than one
 - the file is not JSON, holds a key the tenant model does not know, or a value of the wrong type
 - a key the proxy does not support is set
 - an option is not `proxy_set_header` or `proxy_read_timeout`, is malformed, sets a header value with a control
