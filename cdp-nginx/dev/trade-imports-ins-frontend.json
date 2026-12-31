@@ -1,0 +1,22 @@
+{
+  "nginx": {
+    "additional_paths": [],
+    "additional_locations": [
+      {
+        "location_path": "/administration",
+        "location_upstream": "trade-imports-ins-administration",
+        "nginx_location_options": [
+          "proxy_set_header Host trade-imports-ins-administration.dev.cdp-int.defra.cloud",
+          "proxy_set_header X-Forwarded-Prefix /administration",
+          "proxy_set_header X-Forwarded-For $remote_addr",
+          "proxy_set_header X-Forwarded-Proto $scheme",
+          "proxy_set_header X-Forwarded-Host $http_host"
+        ]
+      }
+    ],
+    "server_options": [],
+    "vanity_urls": [],
+    "block_direct_vpn_access": false,
+    "json_errors": false
+  }
+}

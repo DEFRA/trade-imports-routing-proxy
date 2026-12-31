@@ -1,28 +1,22 @@
-import { vi } from 'vitest'
-
-import hapi from '@hapi/hapi'
 import { statusCodes } from '../constants/status-codes.js'
 import { config } from '#/config/config.js'
 import { ecsLine, recordCdpCheckedLines } from '#/test-helpers/ecs-log-lines.js'
+import {
+  routingConfigFolder,
+  useRoutingSettings
+} from '#/test-helpers/routing-proxy.js'
 
 const SERVER_STARTED_MESSAGE = 'Server started successfully'
 const SERVER_STOPPED_MESSAGE = 'Server stopped'
 
 describe('#startServer', () => {
   const originalPort = config.get('port')
-  let createServerSpy
-  let hapiServerSpy
   let startServerImport
-  let createServerImport
 
   beforeAll(async () => {
     config.set('port', 3097)
 
-    createServerImport = await import('../../server.js')
     startServerImport = await import('./start-server.js')
-
-    createServerSpy = vi.spyOn(createServerImport, 'createServer')
-    hapiServerSpy = vi.spyOn(hapi, 'server')
   })
 
   afterAll(() => {
@@ -36,11 +30,8 @@ describe('#startServer', () => {
       await server.stop({ timeout: 0 })
     })
 
-    test('Should start up server as expected', async () => {
+    test('Should start a server that answers GET /health with 200 and success', async () => {
       server = await startServerImport.startServer()
-
-      expect(createServerSpy).toHaveBeenCalled()
-      expect(hapiServerSpy).toHaveBeenCalled()
 
       const { result, statusCode } = await server.inject({
         method: 'GET',
@@ -69,13 +60,10 @@ describe('#startServer', () => {
       expect(ecsLog.levelledMessages()).toEqual([
         { level: 'info', message: 'Checking 0 CA certificate configurations' },
         { level: 'info', message: 'Loaded 0 CA certificates' },
+        { level: 'info', message: 'Forwarding location to upstream' },
         {
           level: 'info',
-          message: 'Upstream internal URL not set, path not forwarded'
-        },
-        {
-          level: 'info',
-          message: 'Upstream internal URL not set, path not forwarded'
+          message: 'Forwarding unmatched paths to the default backend'
         },
         { level: 'info', message: SERVER_STARTED_MESSAGE },
         { level: 'info', message: SERVER_STOPPED_MESSAGE }
@@ -96,13 +84,22 @@ describe('#startServer', () => {
     })
   })
 
-  describe('When server start fails', () => {
-    test('Should reject with the error the server build failed with', async () => {
-      createServerSpy.mockRejectedValue(new Error('Server failed to start'))
+  describe('When the routing config is refused', () => {
+    test('Should reject with the routing config error, naming the check and where', async () => {
+      const restore = useRoutingSettings({
+        configRoot: await routingConfigFolder({}),
+        environment: 'dev'
+      })
 
-      await expect(startServerImport.startServer()).rejects.toThrow(
-        'Server failed to start'
-      )
+      try {
+        await expect(startServerImport.startServer()).rejects.toMatchObject({
+          name: 'RoutingConfigError',
+          reason: 'missing file',
+          details: { environment: 'dev' }
+        })
+      } finally {
+        restore()
+      }
     })
   })
 })

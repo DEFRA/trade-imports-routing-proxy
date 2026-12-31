@@ -1,8 +1,10 @@
 import { defineConfig } from 'vite'
 import { NodePackageImporter } from 'sass-embedded'
 
+import { errorAssetsFolder } from './src/server/routes/forwarding/kept-paths.js'
+
 export default defineConfig({
-  base: '/public',
+  base: errorAssetsFolder,
   build: {
     outDir: '.public',
     manifest: true,
@@ -24,7 +26,6 @@ export default defineConfig({
           'node_modules',
           'src/client/stylesheets',
           'src/server',
-          'src/server/common/components',
           'src/server/common/templates/partials'
         ],
         quietDeps: true,

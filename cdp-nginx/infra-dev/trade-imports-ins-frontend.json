@@ -1,0 +1,11 @@
+{
+  "nginx": {
+    "no_default_backend": true,
+    "additional_paths": [],
+    "additional_locations": [],
+    "server_options": [],
+    "vanity_urls": [],
+    "block_direct_vpn_access": false,
+    "json_errors": false
+  }
+}

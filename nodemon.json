@@ -1,9 +1,9 @@
 {
-  "watch": ["./src"],
+  "watch": ["./src/server", "./src/config", "./cdp-nginx"],
   "env": {
     "NODE_ENV": "development"
   },
-  "ignore": ["**/*.test.*", "./src/server/common/test-helpers", "./src/client"],
-  "ext": "cjs,js,json",
+  "ignore": ["**/*.test.*"],
+  "ext": "js,json",
   "signal": "SIGINT"
 }

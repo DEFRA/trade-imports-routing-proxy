@@ -3,13 +3,12 @@ import hapiPino from 'hapi-pino'
 import { createLogger } from '#/server/common/helpers/logging/logger.js'
 import { recordRequestLogFields } from '#/server/common/helpers/logging/request-log-fields.js'
 import { config } from '#/config/config.js'
+import { healthPath } from '#/server/routes/forwarding/kept-paths.js'
 
 const tracingHeader = config.get('tracing.header')
 
-const pathToIgnore = (_, request) =>
-  request.path.startsWith('/public') ||
-  request.path === '/health' ||
-  request.path === '/favicon.ico'
+const isHealthCheck = (_, request) =>
+  request.method === 'get' && request.path === healthPath
 
 const traceFieldsOf = (request) => {
   const traceId = request.headers[tracingHeader]
@@ -44,7 +43,7 @@ export const requestLogger = {
   },
   options: {
     instance: createLogger(),
-    ignoreFunc: pathToIgnore,
+    ignoreFunc: isHealthCheck,
     logEvents: ['response', 'request-error'],
     getChildBindings: () => ({}),
     customRequestCompleteMessage: () => 'Request completed',

@@ -1,42 +1,51 @@
-import { vi } from 'vitest'
+import Boom from '@hapi/boom'
+import { load } from 'cheerio'
 
-import { catchAll } from './errors.js'
 import { createServer } from '../../server.js'
 import { statusCodes } from '../constants/status-codes.js'
 import {
   ecsError,
   ecsHttpRequest,
   ecsLine,
-  recordCdpCheckedLines,
-  cdpCheckedRecordingLogger
+  recordCdpCheckedLines
 } from '#/test-helpers/ecs-log-lines.js'
 
-describe('#errors', () => {
-  let server
+const pageShown = (payload) => {
+  const $ = load(payload)
+  return {
+    title: $('head > title').text().trim(),
+    serviceName: $('.govuk-service-navigation__service-name').text().trim(),
+    heading: $('h1').text().trim(),
+    paragraphs: $('main p.govuk-body')
+      .map((_, paragraph) => $(paragraph).text().trim())
+      .get(),
+    footerLinks: $('.govuk-footer__inline-list a')
+      .map((_, link) => ({
+        text: $(link).text().trim(),
+        href: $(link).attr('href')
+      }))
+      .get()
+  }
+}
 
-  beforeAll(async () => {
-    server = await createServer()
-    await server.initialize()
-  })
+const govukFooterLinks = [
+  { text: 'Privacy', href: 'https://www.gov.uk/help/privacy-notice' },
+  { text: 'Cookies', href: 'https://www.gov.uk/help/cookies' },
+  {
+    text: 'Accessibility statement',
+    href: 'https://www.gov.uk/help/accessibility-statement'
+  }
+]
 
-  afterAll(async () => {
-    await server.stop({ timeout: 0 })
-  })
+const problemWithServicePage = {
+  title: 'Sorry, there is a problem with the service',
+  serviceName: '',
+  heading: 'Sorry, there is a problem with the service',
+  paragraphs: ['Try again later.'],
+  footerLinks: govukFooterLinks
+}
 
-  test('Should provide expected Not Found page', async () => {
-    const { result, statusCode } = await server.inject({
-      method: 'GET',
-      url: '/non-existent-path'
-    })
-
-    expect(result).toEqual(
-      expect.stringContaining('Page not found | trade-imports-routing-proxy')
-    )
-    expect(statusCode).toBe(statusCodes.notFound)
-  })
-})
-
-describe('#catchAll on a running server', () => {
+describe('#catchAll', () => {
   const ecsLog = recordCdpCheckedLines()
   const failure = new Error('Mock error')
   let server
@@ -45,9 +54,13 @@ describe('#catchAll on a running server', () => {
     server = await createServer()
     server.route({
       method: 'GET',
-      path: '/fails',
-      handler: () => {
-        throw failure
+      path: '/fails/{status}',
+      handler: (request) => {
+        const status = Number(request.params.status)
+        if (status === statusCodes.internalServerError) {
+          throw failure
+        }
+        throw new Boom.Boom('Mock error', { statusCode: status })
       }
     })
     await server.initialize()
@@ -57,20 +70,96 @@ describe('#catchAll on a running server', () => {
     await server.stop({ timeout: 0 })
   })
 
-  test('Should log one whole error line, with the trace id, the request fields, the status and the error, for a request failing with an internal server error', async () => {
-    await server.inject({
+  const pageFor = async (status) => {
+    const { statusCode, payload } = await server.inject({
       method: 'GET',
-      url: '/fails',
+      url: `/fails/${status}`,
       headers: { 'x-cdp-request-id': 'trace-1' }
     })
+    return { statusCode, page: pageShown(payload) }
+  }
 
+  test("Should answer 404 with CDP's service-not-found page", async () => {
+    expect(await pageFor(statusCodes.notFound)).toEqual({
+      statusCode: statusCodes.notFound,
+      page: {
+        title: 'Service Not Found',
+        serviceName: 'Service Not Found',
+        heading: 'Sorry, this service is not found',
+        paragraphs: [
+          'If you typed the web address, check it is correct.',
+          'If you pasted the web address, check you copied the entire address.'
+        ],
+        footerLinks: govukFooterLinks
+      }
+    })
+    expect(ecsLog.linesWithMessage('Request failed')).toEqual([])
+  })
+
+  test.each([statusCodes.badGateway, statusCodes.gatewayTimeout])(
+    "Should answer %i with CDP's problem-with-service page and log the failure",
+    async (status) => {
+      expect(await pageFor(status)).toEqual({
+        statusCode: status,
+        page: problemWithServicePage
+      })
+      expect(ecsLog.linesWithMessage('Request failed')).toEqual([
+        ecsLine({
+          level: 'error',
+          message: 'Request failed',
+          fields: {
+            trace: { id: 'trace-1' },
+            url: { path: `/fails/${status}` },
+            http: {
+              request: ecsHttpRequest(),
+              response: { status_code: status }
+            },
+            error: expect.objectContaining({ type: 'Error' })
+          }
+        })
+      ])
+    }
+  )
+
+  test.each([
+    [statusCodes.forbidden, 'Forbidden'],
+    [statusCodes.unauthorized, 'Unauthorized'],
+    [statusCodes.badRequest, 'Bad Request'],
+    [statusCodes.imATeapot, 'Something went wrong']
+  ])(
+    'Should answer %i with the generic page headed by the status and saying %s',
+    async (status, message) => {
+      expect(await pageFor(status)).toEqual({
+        statusCode: status,
+        page: {
+          title: message,
+          serviceName: '',
+          heading: String(status),
+          paragraphs: [message],
+          footerLinks: govukFooterLinks
+        }
+      })
+    }
+  )
+
+  test('Should answer a failure in the proxy itself with the generic page and log one whole error line with the trace id, the request fields, the status and the error', async () => {
+    expect(await pageFor(statusCodes.internalServerError)).toEqual({
+      statusCode: statusCodes.internalServerError,
+      page: {
+        title: 'Something went wrong',
+        serviceName: '',
+        heading: String(statusCodes.internalServerError),
+        paragraphs: ['Something went wrong'],
+        footerLinks: govukFooterLinks
+      }
+    })
     expect(ecsLog.linesWithMessage('Request failed')).toEqual([
       ecsLine({
         level: 'error',
         message: 'Request failed',
         fields: {
           trace: { id: 'trace-1' },
-          url: { path: '/fails' },
+          url: { path: '/fails/500' },
           http: {
             request: ecsHttpRequest(),
             response: { status_code: statusCodes.internalServerError }
@@ -79,117 +168,5 @@ describe('#catchAll on a running server', () => {
         }
       })
     ])
-  })
-})
-
-describe('#catchAll', () => {
-  const errorPage = 'error/index'
-  const mockRequest = (statusCode) => ({
-    response: Object.assign(new Error('Mock error'), {
-      isBoom: true,
-      output: { statusCode }
-    }),
-    logger: cdpCheckedRecordingLogger()
-  })
-  const mockToolkitView = vi.fn()
-  const mockToolkitCode = vi.fn()
-  const mockToolkit = {
-    view: mockToolkitView.mockReturnThis(),
-    code: mockToolkitCode.mockReturnThis()
-  }
-
-  test('Should provide expected "Not Found" page', () => {
-    const request = mockRequest(statusCodes.notFound)
-
-    catchAll(request, mockToolkit)
-
-    expect(request.logger.entries).toEqual([])
-    expect(mockToolkitView).toHaveBeenCalledWith(errorPage, {
-      pageTitle: 'Page not found',
-      heading: statusCodes.notFound,
-      message: 'Page not found'
-    })
-    expect(mockToolkitCode).toHaveBeenCalledWith(statusCodes.notFound)
-  })
-
-  test('Should provide expected "Forbidden" page', () => {
-    const request = mockRequest(statusCodes.forbidden)
-
-    catchAll(request, mockToolkit)
-
-    expect(request.logger.entries).toEqual([])
-    expect(mockToolkitView).toHaveBeenCalledWith(errorPage, {
-      pageTitle: 'Forbidden',
-      heading: statusCodes.forbidden,
-      message: 'Forbidden'
-    })
-    expect(mockToolkitCode).toHaveBeenCalledWith(statusCodes.forbidden)
-  })
-
-  test('Should provide expected "Unauthorized" page', () => {
-    const request = mockRequest(statusCodes.unauthorized)
-
-    catchAll(request, mockToolkit)
-
-    expect(request.logger.entries).toEqual([])
-    expect(mockToolkitView).toHaveBeenCalledWith(errorPage, {
-      pageTitle: 'Unauthorized',
-      heading: statusCodes.unauthorized,
-      message: 'Unauthorized'
-    })
-    expect(mockToolkitCode).toHaveBeenCalledWith(statusCodes.unauthorized)
-  })
-
-  test('Should provide expected "Bad Request" page', () => {
-    const request = mockRequest(statusCodes.badRequest)
-
-    catchAll(request, mockToolkit)
-
-    expect(request.logger.entries).toEqual([])
-    expect(mockToolkitView).toHaveBeenCalledWith(errorPage, {
-      pageTitle: 'Bad Request',
-      heading: statusCodes.badRequest,
-      message: 'Bad Request'
-    })
-    expect(mockToolkitCode).toHaveBeenCalledWith(statusCodes.badRequest)
-  })
-
-  test('Should provide expected default page', () => {
-    const request = mockRequest(statusCodes.imATeapot)
-
-    catchAll(request, mockToolkit)
-
-    expect(request.logger.entries).toEqual([])
-    expect(mockToolkitView).toHaveBeenCalledWith(errorPage, {
-      pageTitle: 'Something went wrong',
-      heading: statusCodes.imATeapot,
-      message: 'Something went wrong'
-    })
-    expect(mockToolkitCode).toHaveBeenCalledWith(statusCodes.imATeapot)
-  })
-
-  test('Should provide expected "Something went wrong" page and log error for internalServerError', () => {
-    const request = mockRequest(statusCodes.internalServerError)
-
-    catchAll(request, mockToolkit)
-
-    expect(request.logger.entries).toEqual([
-      ecsLine({
-        level: 'error',
-        message: 'Request failed',
-        fields: {
-          http: { response: { status_code: statusCodes.internalServerError } },
-          error: ecsError(request.response)
-        }
-      })
-    ])
-    expect(mockToolkitView).toHaveBeenCalledWith(errorPage, {
-      pageTitle: 'Something went wrong',
-      heading: statusCodes.internalServerError,
-      message: 'Something went wrong'
-    })
-    expect(mockToolkitCode).toHaveBeenCalledWith(
-      statusCodes.internalServerError
-    )
   })
 })

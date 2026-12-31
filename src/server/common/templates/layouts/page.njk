@@ -1,11 +1,6 @@
 {% extends "govuk/template.njk" %}
 
-{# Import GOVUK components globally #}
-{% from "govuk/components/breadcrumbs/macro.njk" import govukBreadcrumbs %}
 {% from "govuk/components/service-navigation/macro.njk" import govukServiceNavigation %}
-
-{# Import custom components globally #}
-{% from "heading/macro.njk" import appHeading %}
 
 {% set mainClasses = "app-main-wrapper" %}
 
@@ -18,52 +13,25 @@
 {% endblock %}
 
 {% block head %}
-  {% if cookiesPolicy.analytics %}
-    {% include "../partials/google-tag-manager/head-content.njk" %}
-  {% endif %}
-
   <link href="{{ getAssetPath('src/client/stylesheets/application.scss') }}" rel="stylesheet">
 {% endblock %}
 
-
-{% block bodyStart %}
-  {# Show banner only if user hasn't made a choice yet #}
-  {% if not cookiesPolicy.confirmed %}
-    {% include "../partials/cookies/banner.njk" %}
-  {% endif %}
-
-  {# Only load GTM when user has accepted analytics cookies #}
-  {% if cookiesPolicy.analytics %}
-    {% include "../partials/google-tag-manager/body-content.njk" %}
-  {% endif %}
-{% endblock %}
-
 {% block header %}
-  {# serviceName being used in govukHeader will be @deprecated in v6. It has moved to govukServiceNavigation - https://github.com/alphagov/govuk-frontend/blob/main/CHANGELOG.md#move-service-name-and-navigation-links-from-the-govuk-header-to-service-navigation-component #}
   {{ govukHeader({
-    homepageUrl: "https://www.gov.uk/",
+    homepageUrl: "/",
     classes: "app-header",
-    containerClasses: "govuk-width-container",
-    serviceName: serviceName,
-    serviceUrl: serviceUrl,
-    useTudorCrown: true
+    containerClasses: "govuk-width-container"
   }) }}
 
-  {{ govukServiceNavigation({
-    navigation: navigation
-  }) }}
+  {% if serviceName %}
+    {{ govukServiceNavigation({
+      serviceName: serviceName
+    }) }}
+  {% endif %}
 {% endblock %}
 
 {% block pageTitle %}
-  {{ pageTitle }} | {{ serviceName }}
-{% endblock %}
-
-{% block beforeContent %}
-  {% if breadcrumbs.length > 1 %}
-    {{ govukBreadcrumbs({
-      items: breadcrumbs
-    }) }}
-  {% endif %}
+  {{ pageTitle }}
 {% endblock %}
 
 {% block content %}{% endblock %}
@@ -77,7 +45,7 @@
           text: "Privacy"
         },
         {
-          href: "/cookies",
+          href: "https://www.gov.uk/help/cookies",
           text: "Cookies"
         },
         {

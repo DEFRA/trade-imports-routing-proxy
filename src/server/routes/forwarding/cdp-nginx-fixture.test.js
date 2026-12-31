@@ -1,0 +1,114 @@
+import { config } from '#/config/config.js'
+import { statusCodes } from '#/server/common/constants/status-codes.js'
+import { fixtureJson, fixtureText } from '#/test-helpers/fixtures.js'
+import {
+  createProxyWith,
+  routingConfigFolder,
+  useRoutedProxy
+} from '#/test-helpers/routing-proxy.js'
+import { splitDirective } from './location-options.js'
+
+const BROWSER_HOST = 'test-proxy-service.prod.cdp-int.defra.cloud'
+const TRACE_ID = 'trace-fixture-1'
+
+const testProxyService = fixtureJson(
+  'cdp-nginx-upstreams/test-proxy-service.json'
+)
+const expectedConf = fixtureText(
+  'cdp-nginx-upstreams/prod.test-proxy-service.public.conf'
+)
+
+const headersSetIn = (conf, locationPath) => {
+  const block = conf.split(`location ${locationPath}/ {`)[1].split('}')[0]
+  return block
+    .split(';')
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith('proxy_set_header'))
+    .map((line) => splitDirective(line).slice(1))
+}
+
+const valuesNginxWouldSend = {
+  $remote_addr: '127.0.0.1',
+  $scheme: 'http',
+  $http_host: BROWSER_HOST,
+  $cdp_request_id: TRACE_ID
+}
+
+const headersNginxWouldSend = Object.fromEntries(
+  headersSetIn(expectedConf, '/test-service').map(([name, value]) => [
+    name.toLowerCase(),
+    valuesNginxWouldSend[value] ?? value
+  ])
+)
+
+const fixtureFilesWith = (nginx) => ({
+  'prod/test-proxy-service.json': { nginx }
+})
+
+describe('#forwarding the cdp-nginx-upstreams test-proxy-service tenant', () => {
+  test('Should refuse the tenant as it is, for its vanity URLs', async () => {
+    const configRoot = await routingConfigFolder(
+      fixtureFilesWith(testProxyService.nginx)
+    )
+
+    await expect(
+      createProxyWith({ configRoot, environment: 'prod' })
+    ).rejects.toMatchObject({
+      reason: 'unsupported key',
+      details: { key: 'vanity_urls' }
+    })
+  })
+
+  describe('with its vanity URLs emptied', () => {
+    const routing = useRoutedProxy({
+      files: fixtureFilesWith({ ...testProxyService.nginx, vanity_urls: [] }),
+      environment: 'prod',
+      upstreams: { 'test-service': {} }
+    })
+
+    test('Should answer / with 404, as its no_default_backend sets, reaching no upstream', async () => {
+      const { statusCode } = await routing.proxy.inject({
+        method: 'GET',
+        url: '/'
+      })
+
+      expect({
+        statusCode,
+        received: routing.upstreams['test-service'].received
+      }).toEqual({
+        statusCode: statusCodes.notFound,
+        received: []
+      })
+    })
+
+    test("Should forward /test-service/x as /x with the value nginx's expected config sets for each header it sets", async () => {
+      await routing.proxy.inject({
+        method: 'GET',
+        url: '/test-service/x',
+        headers: {
+          host: BROWSER_HOST,
+          [config.get('tracing.header')]: TRACE_ID
+        }
+      })
+
+      const [received] = routing.upstreams['test-service'].received
+      expect({
+        path: received.path,
+        headers: Object.fromEntries(
+          Object.keys(headersNginxWouldSend).map((name) => [
+            name,
+            received.headers[name]
+          ])
+        )
+      }).toEqual({ path: '/x', headers: headersNginxWouldSend })
+      expect(Object.keys(headersNginxWouldSend)).toEqual([
+        'host',
+        'x-forwarded-prefix',
+        'x-forwarded-for',
+        'x-forwarded-proto',
+        'x-forwarded-host',
+        'x-cdp-request-id'
+      ])
+    })
+  })
+})

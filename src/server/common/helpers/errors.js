@@ -1,10 +1,8 @@
 import { statusCodes } from '../constants/status-codes.js'
 import { responseStatusFields } from './logging/log-fields.js'
 
-function statusCodeMessage(statusCode) {
+const otherErrorMessage = (statusCode) => {
   switch (statusCode) {
-    case statusCodes.notFound:
-      return 'Page not found'
     case statusCodes.forbidden:
       return 'Forbidden'
     case statusCodes.unauthorized:
@@ -16,6 +14,32 @@ function statusCodeMessage(statusCode) {
   }
 }
 
+function errorPageContent(statusCode) {
+  switch (statusCode) {
+    case statusCodes.notFound:
+      return {
+        pageTitle: 'Service Not Found',
+        serviceName: 'Service Not Found',
+        heading: 'Sorry, this service is not found',
+        paragraphs: [
+          'If you typed the web address, check it is correct.',
+          'If you pasted the web address, check you copied the entire address.'
+        ]
+      }
+    case statusCodes.badGateway:
+    case statusCodes.gatewayTimeout:
+      return {
+        pageTitle: 'Sorry, there is a problem with the service',
+        heading: 'Sorry, there is a problem with the service',
+        paragraphs: ['Try again later.']
+      }
+    default: {
+      const message = otherErrorMessage(statusCode)
+      return { pageTitle: message, heading: statusCode, paragraphs: [message] }
+    }
+  }
+}
+
 export function catchAll(request, h) {
   const { response } = request
 
@@ -24,7 +48,6 @@ export function catchAll(request, h) {
   }
 
   const statusCode = response.output.statusCode
-  const errorMessage = statusCodeMessage(statusCode)
 
   if (statusCode >= statusCodes.internalServerError) {
     request.logger.error(
@@ -36,11 +59,5 @@ export function catchAll(request, h) {
     )
   }
 
-  return h
-    .view('error/index', {
-      pageTitle: errorMessage,
-      heading: statusCode,
-      message: errorMessage
-    })
-    .code(statusCode)
+  return h.view('error/index', errorPageContent(statusCode)).code(statusCode)
 }

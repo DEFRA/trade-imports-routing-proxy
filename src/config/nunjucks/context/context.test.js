@@ -1,181 +1,123 @@
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { vi } from 'vitest'
 
 import { ecsLine, recordCdpCheckedLines } from '#/test-helpers/ecs-log-lines.js'
 
-const mockReadFileSync = vi.fn()
+const HASHED_MANIFEST = {
+  'javascripts/application.js': { file: 'javascripts/application-abc123.js' }
+}
 
-vi.mock('node:fs', async () => {
-  const nodeFs = await import('node:fs')
+const manifestPathUnder = (root) =>
+  path.join(root, '.public', '.vite', 'manifest.json')
 
-  return {
-    ...nodeFs,
-    readFileSync: () => mockReadFileSync()
-  }
-})
-vi.mock(import('#/config/config.js'), async (importOriginal) => {
-  const originalModule = await importOriginal()
-  return {
-    config: {
-      get(key) {
-        if (key === 'isProduction') return true
-        return originalModule.config.get(key)
-      }
-    }
-  }
-})
+const writeManifest = async (root, text) => {
+  await mkdir(path.dirname(manifestPathUnder(root)), { recursive: true })
+  await writeFile(manifestPathUnder(root), text)
+}
 
-describe('context and cache', () => {
-  beforeEach(() => {
-    mockReadFileSync.mockReset()
+const rootWithManifest = async (text) => {
+  const root = await mkdtemp(path.join(tmpdir(), 'proxy-root-'))
+  await writeManifest(root, text)
+  return root
+}
+
+const importContextFor = async ({ root, isProduction }) => {
+  const { config } = await import('#/config/config.js')
+  config.set('root', root)
+  config.set('isProduction', isProduction)
+  return (await import('./context.js')).context
+}
+
+describe('#context in production', () => {
+  let root
+  let context
+
+  beforeAll(async () => {
     vi.resetModules()
+    root = await rootWithManifest(JSON.stringify(HASHED_MANIFEST))
+    context = await importContextFor({ root, isProduction: true })
   })
 
-  describe('#context', () => {
-    const mockRequest = { path: '/' }
-
-    describe('When Vite manifest file read succeeds', () => {
-      let contextImport
-      let contextResult
-
-      beforeAll(async () => {
-        contextImport = await import('./context.js')
-      })
-
-      beforeEach(() => {
-        mockReadFileSync.mockReturnValue(`{
-        "application.js": "javascripts/application.js",
-        "stylesheets/application.scss": "stylesheets/application.css"
-      }`)
-
-        contextResult = contextImport.context(mockRequest)
-      })
-
-      test('Should provide expected context', () => {
-        expect(contextResult).toMatchObject({
-          assetPath: '/public/assets',
-          breadcrumbs: [],
-          getAssetPath: expect.any(Function),
-          navigation: [
-            {
-              current: true,
-              text: 'Home',
-              href: '/'
-            },
-            {
-              current: false,
-              text: 'About',
-              href: '/about'
-            }
-          ],
-          serviceName: 'trade-imports-routing-proxy',
-          serviceUrl: '/'
-        })
-      })
-
-      describe('With valid asset path', () => {
-        test('Should provide expected asset path', () => {
-          expect(contextResult.getAssetPath('application.js')).toBe(
-            '/public/application.js'
-          )
-        })
-      })
-
-      describe('With invalid asset path', () => {
-        test('Should provide expected asset', () => {
-          expect(contextResult.getAssetPath('an-image.png')).toBe(
-            '/public/an-image.png'
-          )
-        })
-      })
-    })
-
-    describe('When Vite manifest file read fails', () => {
-      const ecsLog = recordCdpCheckedLines({ resetModules: 'beforeAll' })
-      let contextImport
-
-      beforeAll(async () => {
-        contextImport = await import('./context.js')
-      })
-
-      beforeEach(() => {
-        mockReadFileSync.mockReturnValue(new Error('File not found'))
-
-        contextImport.context(mockRequest)
-      })
-
-      test('Should log that the Vite Manifest file is not available', () => {
-        expect(ecsLog.lines()).toEqual([
-          ecsLine({
-            level: 'error',
-            message:
-              'Asset manifest could not be read, falling back to unhashed asset paths',
-            fields: {
-              error: {
-                type: 'SyntaxError',
-                message: expect.any(String),
-                stack_trace: expect.stringMatching(/^SyntaxError: /)
-              },
-              tenant: {
-                message: expect.stringMatching(
-                  /^manifestPath \/.+\/\.public\/\.vite\/manifest\.json$/
-                )
-              }
-            }
-          })
-        ])
-      })
+  test('Should provide the asset path under /nginx-error-assets and the asset path lookup, and nothing else', () => {
+    expect(context()).toEqual({
+      assetPath: '/nginx-error-assets/assets',
+      getAssetPath: expect.any(Function)
     })
   })
 
-  describe('#context cache', () => {
-    const mockRequest = { path: '/' }
-    let contextResult
+  test("Should give an asset in the manifest its hashed file's path under /nginx-error-assets", () => {
+    expect(context().getAssetPath('javascripts/application.js')).toBe(
+      '/nginx-error-assets/javascripts/application-abc123.js'
+    )
+  })
 
-    describe('Vite manifest file cache', () => {
-      let contextImport
+  test('Should give an asset not in the manifest its own path under /nginx-error-assets', () => {
+    expect(context().getAssetPath('an-image.png')).toBe(
+      '/nginx-error-assets/an-image.png'
+    )
+  })
 
-      beforeAll(async () => {
-        contextImport = await import('./context.js')
-      })
+  test('Should keep the manifest it read first though the file changes', async () => {
+    context()
+    await writeManifest(root, JSON.stringify({}))
 
-      beforeEach(() => {
-        mockReadFileSync.mockReturnValue(`{
-        "application.js": "javascripts/application.js",
-        "stylesheets/application.scss": "stylesheets/application.css"
-      }`)
+    expect(context().getAssetPath('javascripts/application.js')).toBe(
+      '/nginx-error-assets/javascripts/application-abc123.js'
+    )
+  })
+})
 
-        contextResult = contextImport.context(mockRequest)
-      })
+describe('#context outside production', () => {
+  test("Should give an asset its own path under /nginx-error-assets, not the manifest's hashed path", async () => {
+    vi.resetModules()
+    const context = await importContextFor({
+      root: await rootWithManifest(JSON.stringify(HASHED_MANIFEST)),
+      isProduction: false
+    })
 
-      test('Should read file', () => {
-        expect(mockReadFileSync).toHaveBeenCalled()
-      })
+    expect(context().getAssetPath('javascripts/application.js')).toBe(
+      '/nginx-error-assets/javascripts/application.js'
+    )
+  })
+})
 
-      test('Should use cache', () => {
-        expect(mockReadFileSync).not.toHaveBeenCalled()
-      })
+describe('#context with an unreadable manifest', () => {
+  const ecsLog = recordCdpCheckedLines({ resetModules: 'beforeAll' })
+  let context
 
-      test('Should provide expected context', () => {
-        expect(contextResult).toMatchObject({
-          assetPath: '/public/assets',
-          breadcrumbs: [],
-          getAssetPath: expect.any(Function),
-          navigation: [
-            {
-              current: true,
-              text: 'Home',
-              href: '/'
+  beforeAll(async () => {
+    context = await importContextFor({
+      root: await rootWithManifest('not json'),
+      isProduction: true
+    })
+  })
+
+  test('Should log that the manifest could not be read, with the error and the manifest path, and give unhashed paths', () => {
+    const assetPath = context().getAssetPath('javascripts/application.js')
+
+    expect({ lines: ecsLog.lines(), assetPath }).toEqual({
+      lines: [
+        ecsLine({
+          level: 'error',
+          message:
+            'Asset manifest could not be read, falling back to unhashed asset paths',
+          fields: {
+            error: {
+              type: 'SyntaxError',
+              message: expect.any(String),
+              stack_trace: expect.stringMatching(/^SyntaxError: /)
             },
-            {
-              current: false,
-              text: 'About',
-              href: '/about'
+            tenant: {
+              message: expect.stringMatching(
+                /^manifestPath \/.+\/\.public\/\.vite\/manifest\.json$/
+              )
             }
-          ],
-          serviceName: 'trade-imports-routing-proxy',
-          serviceUrl: '/'
+          }
         })
-      })
+      ],
+      assetPath: '/nginx-error-assets/javascripts/application.js'
     })
   })
 })

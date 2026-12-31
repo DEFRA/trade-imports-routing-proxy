@@ -1,0 +1,61 @@
+{
+  "zone": "public",
+  "mongo": false,
+  "redis": true,
+  "internally_shuttered": false,
+  "iam_permissions": [],
+  "additional_managed_iam_policies": [],
+  "additional_inline_iam_policies": [],
+  "api_gateway": [],
+  "nginx": {
+    "no_default_backend": true,
+    "additional_paths": [],
+    "additional_locations": [
+      {
+        "location_path": "/platform-status",
+        "location_upstream": "cdp-platform-status-frontend",
+        "nginx_location_options": [
+          "proxy_cookie_path / /platform-status/",
+          "proxy_redirect / /platform-status/",
+          "proxy_set_header Accept-Encoding \"\"",
+          "proxy_set_header Host cdp-platform-status-frontend.dev.cdp-int.defra.cloud",
+          "sub_filter 'action=\"/' 'action=\"/platform-status/'",
+          "sub_filter 'href=\"/'   'href=\"/platform-status/'",
+          "sub_filter 'src=\"/'    'src=\"/platform-status/'",
+          "sub_filter_once off",
+          "sub_filter_types text/html"
+        ]
+      },
+      {
+        "location_path": "/example-frontend",
+        "location_upstream": "cdp-example-node-frontend",
+        "nginx_location_options": [
+          "proxy_cookie_path / /example-frontend/",
+          "proxy_redirect / /example-frontend/",
+          "proxy_set_header Accept-Encoding \"\"",
+          "proxy_set_header Host cdp-example-node-frontend.dev.cdp-int.defra.cloud",
+          "sub_filter 'action=\"/' 'action=\"/example-frontend/'",
+          "sub_filter 'href=\"/'   'href=\"/example-frontend/'",
+          "sub_filter 'src=\"/'    'src=\"/example-frontend/'",
+          "sub_filter_once off",
+          "sub_filter_types text/html"
+        ]
+      },
+      {
+        "location_path": "/manage-recycling-obligations",
+        "location_upstream": "waste-obligations-frontend",
+        "nginx_location_options": [
+          "proxy_set_header Host waste-obligations-frontend.dev.cdp-int.defra.cloud",
+          "proxy_set_header X-Forwarded-Prefix /manage-recycling-obligations",
+          "proxy_set_header X-Forwarded-For   $remote_addr",
+          "proxy_set_header X-Forwarded-Proto $scheme",
+          "proxy_set_header X-Forwarded-Host  $http_host"
+        ]
+      }
+    ],
+    "server_options": [],
+    "vanity_urls": [],
+    "block_direct_vpn_access": false,
+    "json_errors": false
+  }
+}

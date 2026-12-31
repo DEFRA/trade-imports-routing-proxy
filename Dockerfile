@@ -40,6 +40,7 @@ USER node
 
 COPY --from=production_build /home/node/package*.json /home/node/.npmrc ./
 COPY --from=production_build /home/node/src ./src/
+COPY --from=production_build /home/node/cdp-nginx ./cdp-nginx/
 COPY --from=production_build /home/node/.public/ ./.public/
 
 RUN npm ci --omit=dev

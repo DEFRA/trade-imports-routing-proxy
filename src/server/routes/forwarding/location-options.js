@@ -1,0 +1,198 @@
+import { supportedVariables } from './forwarded-headers.js'
+import { RoutingConfigError } from './routing-config-error.js'
+
+const isBlank = (character) => /[ \t\r\n]/.test(character)
+
+const refuseLine = (reason, line) => {
+  throw new RoutingConfigError(reason, { line })
+}
+
+const refuseBadOption = (line) => refuseLine('bad option', line)
+
+const escapedCharacter = (line, index) => {
+  const unescaped = {
+    '"': '"',
+    "'": "'",
+    '\\': '\\',
+    t: '\t',
+    r: '\r',
+    n: '\n'
+  }
+  const next = line[index + 1]
+  if (next === undefined) {
+    refuseBadOption(line)
+  }
+  return unescaped[next] ?? `\\${next}`
+}
+
+const readQuotedWord = (line, openingIndex) => {
+  const quote = line[openingIndex]
+  let text = ''
+  let index = openingIndex + 1
+  while (index < line.length && line[index] !== quote) {
+    if (line[index] === '\\') {
+      text += escapedCharacter(line, index)
+      index += 2
+    } else {
+      text += line[index]
+      index += 1
+    }
+  }
+  const followedByBlankOrEnd =
+    line[index + 1] === undefined || isBlank(line[index + 1])
+  if (index >= line.length || !followedByBlankOrEnd) {
+    refuseBadOption(line)
+  }
+  return { text, nextIndex: index + 1 }
+}
+
+const bracedVariableEnd = (line, openingIndex) => {
+  const closingIndex = line.indexOf('}', openingIndex)
+  if (closingIndex === -1) {
+    refuseBadOption(line)
+  }
+  return closingIndex + 1
+}
+
+const readBareWord = (line, startIndex) => {
+  let text = ''
+  let index = startIndex
+  while (index < line.length && !isBlank(line[index])) {
+    const character = line[index]
+    if (character === '{' && line[index - 1] === '$') {
+      const endIndex = bracedVariableEnd(line, index)
+      text += line.slice(index, endIndex)
+      index = endIndex
+      continue
+    }
+    if (character === ';' || character === '{' || character === '}') {
+      refuseBadOption(line)
+    }
+    if (character === '\\') {
+      text += escapedCharacter(line, index)
+      index += 2
+    } else {
+      text += character
+      index += 1
+    }
+  }
+  return { text, nextIndex: index }
+}
+
+/**
+ * Splits one nginx directive line into its words as nginx reads them: runs of
+ * spaces or tabs separate words, a `"..."` or `'...'` word is one word without
+ * its quotes, `\"`, `\'` and `\\` stand for the character escaped, `\t`, `\r`
+ * and `\n` for a tab, carriage return and line feed, and any other `\` is kept
+ * with the character after it.
+ *
+ * @param {string} line - a directive, without its closing `;`
+ * @returns {string[]} the directive's name followed by its arguments
+ * @throws {RoutingConfigError} when the line holds `;`, `{` or `}` outside
+ *   quotes, starts a comment, leaves a quote open, or holds no directive
+ */
+export const splitDirective = (line) => {
+  const words = []
+  let index = 0
+  while (index < line.length) {
+    const character = line[index]
+    if (isBlank(character)) {
+      index += 1
+      continue
+    }
+    if (character === '#') {
+      refuseBadOption(line)
+    }
+    const { text, nextIndex } =
+      character === '"' || character === "'"
+        ? readQuotedWord(line, index)
+        : readBareWord(line, index)
+    words.push(text)
+    index = nextIndex
+  }
+  if (words.length === 0) {
+    refuseBadOption(line)
+  }
+  return words
+}
+
+const headerValueOf = (value, line) => {
+  if (!/^[\t\x20-\x7e\x80-\xff]*$/.test(value)) {
+    refuseBadOption(line)
+  }
+  if (!value.includes('$')) {
+    return { literal: value }
+  }
+  const variable = value.slice(1)
+  if (!value.startsWith('$') || !supportedVariables.includes(variable)) {
+    refuseLine('unsupported variable', line)
+  }
+  return { variable }
+}
+
+const headerDirectiveOf = (args, line) => {
+  const [name, value] = args
+  if (args.length !== 2 || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)) {
+    refuseBadOption(line)
+  }
+  return { name: name.toLowerCase(), value: headerValueOf(value, line) }
+}
+
+const readTimeoutMsOf = (args, line) => {
+  const longestTimerDelayMs = 2_147_483_647
+  const millisecondsPerUnit = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 }
+  const match = args.length === 1 && /^([1-9]\d*)(ms|s|m|h)?$/.exec(args[0])
+  if (!match) {
+    refuseBadOption(line)
+  }
+  const [, amount, unit = 's'] = match
+  const readTimeoutMs = Number(amount) * millisecondsPerUnit[unit]
+  if (readTimeoutMs > longestTimerDelayMs) {
+    refuseBadOption(line)
+  }
+  return readTimeoutMs
+}
+
+const addHeaderDirective = (options, directive, line) => {
+  if (options.headers.some(({ name }) => name === directive.name)) {
+    refuseLine('duplicate option', line)
+  }
+  options.headers.push(directive)
+}
+
+const addReadTimeout = (options, readTimeoutMs, line) => {
+  if (options.readTimeoutMs !== undefined) {
+    refuseLine('duplicate option', line)
+  }
+  options.readTimeoutMs = readTimeoutMs
+}
+
+/**
+ * Reads a location's `nginx_location_options`, allowing only
+ * `proxy_set_header <name> <value>` and `proxy_read_timeout <time>`.
+ *
+ * @param {string[]} lines - the option lines, as in the tenant file
+ * @returns {{
+ *   headers: Array<{ name: string, value: { literal: string } | { variable: string } }>,
+ *   readTimeoutMs?: number
+ * }} each header to set, its name in lower case and its value literal text or
+ *   a supported variable; and the read timeout in milliseconds, when set
+ * @throws {RoutingConfigError} naming the line, for any other directive, a
+ *   malformed one, a header value no HTTP request may carry, an unsupported
+ *   variable, a read timeout longer than 2147483647 milliseconds, or a header
+ *   or timeout set twice
+ */
+export const readLocationOptions = (lines) => {
+  const options = { headers: [] }
+  for (const line of lines) {
+    const [directive, ...args] = splitDirective(line)
+    if (directive === 'proxy_set_header') {
+      addHeaderDirective(options, headerDirectiveOf(args, line), line)
+    } else if (directive === 'proxy_read_timeout') {
+      addReadTimeout(options, readTimeoutMsOf(args, line), line)
+    } else {
+      refuseLine('unsupported option', line)
+    }
+  }
+  return options
+}

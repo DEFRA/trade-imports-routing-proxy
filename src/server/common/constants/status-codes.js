@@ -1,6 +1,7 @@
 export const statusCodes = {
   ok: 200,
   noContent: 204,
+  movedPermanently: 301,
   redirectFound: 302,
   badRequest: 400,
   unauthorized: 401,
@@ -8,5 +9,6 @@ export const statusCodes = {
   notFound: 404,
   imATeapot: 418,
   internalServerError: 500,
-  badGateway: 502
+  badGateway: 502,
+  gatewayTimeout: 504
 }

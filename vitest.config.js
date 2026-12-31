@@ -6,7 +6,9 @@ export default defineConfig({
     environment: 'node',
     clearMocks: true,
     env: {
-      LOG_FORMAT: 'ecs'
+      LOG_FORMAT: 'ecs',
+      UPSTREAM_TRADE_IMPORTS_INS_FRONTEND_URL: 'http://localhost:3002',
+      UPSTREAM_TRADE_IMPORTS_INS_ADMINISTRATION_URL: 'http://localhost:3005'
     },
     coverage: {
       provider: 'v8',
