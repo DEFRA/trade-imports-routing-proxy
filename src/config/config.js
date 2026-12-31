@@ -94,13 +94,6 @@ export const config = convict({
       env: 'LOG_REDACT'
     }
   },
-  httpProxy: {
-    doc: 'HTTP Proxy',
-    format: String,
-    nullable: true,
-    default: null,
-    env: 'HTTP_PROXY'
-  },
   cdpEnvironment: {
     doc: "The CDP-injected environment name, or 'local' when it is unset. Names the cdp-nginx folder the routing is read from, and the environment in each upstream's derived address.",
     format: [

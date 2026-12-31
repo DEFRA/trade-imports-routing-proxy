@@ -234,16 +234,9 @@ fixture's source and commit. The trusted-hop address comes from [jshttp/proxy-ad
 
 ## Proxy
 
-We are using forward-proxy which is set up by default. Services are automatically configured with the proxy environment variables when deployed.
-
-Node.js uses these variables to route outbound HTTP(S) requests made through its global agents and `fetch` through the
-proxy:
-
-NODE_USE_ENV_PROXY=1
-HTTPS_PROXY=...
-NO_PROXY=...
-
-Forwarded requests go through `@hapi/h2o2`'s own HTTP and HTTPS agents rather than Node's global ones.
+This service makes no calls out to the internet. Its only outbound requests forward a request to an upstream's address
+(see [Upstream addresses](#upstream-addresses)), and `@hapi/h2o2` sends those straight there, reading no proxy settings.
+So the service needs no proxy configuration.
 
 ## Local Development
 

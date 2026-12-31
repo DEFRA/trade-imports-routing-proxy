@@ -1,0 +1,5 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // Loaded by name at runtime, not imported.
+  "ignoreDependencies": ["pino-pretty", "husky"]
+}
