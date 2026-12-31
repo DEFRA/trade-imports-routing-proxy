@@ -100,13 +100,6 @@ export const config = convict({
       env: 'LOG_REDACT'
     }
   },
-  httpProxy: {
-    doc: 'HTTP Proxy',
-    format: String,
-    nullable: true,
-    default: null,
-    env: 'HTTP_PROXY'
-  },
   tradeImportsInsFrontend: {
     internalUrl: {
       doc: 'Trade Imports INS Frontend internal URL, which requests under /auth/next are forwarded to; unset, they are not forwarded. Not the browser-visible INS front door URL the journey frontends set as TRADE_IMPORTS_INS_FRONTEND_URL.',

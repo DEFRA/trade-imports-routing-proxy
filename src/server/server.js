@@ -1,10 +1,9 @@
 import path from 'path'
 import hapi from '@hapi/hapi'
-import Scooter from '@hapi/scooter'
 
 import { router } from './plugins/router.js'
 import { config } from '#/config/config.js'
-import { pulse } from './plugins/pulse.js'
+import { stopOnShutdownSignals } from './plugins/graceful-stop.js'
 import { catchAll } from './common/helpers/errors.js'
 import { nunjucksConfig } from '#/config/nunjucks/nunjucks.js'
 import { requestTracing } from './plugins/request-tracing.js'
@@ -51,10 +50,9 @@ export async function createServer() {
     requestTracing,
     metrics,
     secureContext,
-    pulse,
+    stopOnShutdownSignals,
     contentSecurityPolicy,
     nunjucksConfig,
-    Scooter,
     csrf,
     cookieConsent,
     router
